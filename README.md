@@ -124,22 +124,65 @@ python3 scripts/browser.py --engine webkit --output dist/checks
 Add `--live` to check a real address against the real map, terrain, building and
 address services. Counters stay blocked.
 
-To regenerate the share image from `og.html`, add `--share` to the Chromium
+To regenerate the plain face's share image from `og.html`, add `--share` to the Chromium
 command, then rebuild. Droid Sans is bundled under the
-[Apache 2.0 licence](public/fonts/LICENSE.txt).
+[Apache 2.0 licence](site/faces/plain/public/fonts/LICENSE.txt).
+
+### The pages round the planner
+
+`site/` writes everything that is not the planner itself: a page for each of the 41
+places, About, Contact, Privacy, How we check, Report a mistake, a page for a wrong
+address, two calendar files for each place (`calendar/<place>.ics` for the day and
+`calendar/<place>-before.ics` for what to do first), the sitemap and the labels
+search engines read. `npm run build` runs it after Vite.
+
+Every fact on a page carries its source and the day we read it (`site/facts.ts`).
+A fact that has not been read again within its time (31 days for travel links, 400
+for astronomy) takes itself off the page in the reader's browser and leaves one
+plain line. To read the sources again, open each address in `site/facts.ts`, check
+the page still says what we say, set `READ` to the day, and rebuild.
+
+Travel advice is never repeated, only linked: the Foreign Office changes it.
+
+### Faces
+
+The same site can wear different faces. A face is a folder in `site/faces/` with
+its own layout, drawings, words, stylesheet, fonts and icons. The facts are shared.
+
+| `FACE` | Name | Idea |
+| --- | --- | --- |
+| `plain` | Will I see the eclipse? | The working draft. Never published. |
+| `a` | Bring a Colander | What the holes of a colander throw on the ground where you are staying. |
+| `b` | Second Contact | An almanac page: the four contacts and where on the Sun's rim to watch. |
+| `c` | Two Dawns | A notice pinned up in your street, and a lino print of it under the sky it will have. |
+
+```bash
+FACE=a npm run build          # one face into dist/
+npm run build:faces           # a, b and c into dist-a/, dist-b/, dist-c/
+```
+
+Builds use relative addresses, so the same folder opens at the top of a domain or
+under any sub-address. Only the page for a wrong address needs to know where the
+site lives: set `SITE_BASE=/some/path/` when it is not `/`.
+
+`scripts/pictures.sh <font-folder>` redraws each face's icons and share picture
+from `site/share.ts`. It needs the fonts as TTF files, python3 with fontTools,
+`rsvg-convert` and ImageMagick.
 
 ## Deploying
 
 The site is a private S3 bucket behind CloudFront.
 
 ```bash
-VITE_POSTHOG_KEY=<project-key> DIST_ID=<cloudfront-id> npm run deploy
+FACE=a VITE_POSTHOG_KEY=<project-key> DIST_ID=<cloudfront-id> npm run deploy
 ```
 
-`scripts/deploy.sh` publishes the site and `scripts/deploy-archive.sh` then
-publishes `/2026/`. The bucket has no index pages, so the archive is stored under
-the exact name `2026/`. Leave the key out to publish without a counter. For a
-subpath, set `BASE_PATH` with its trailing slash at build time.
+`scripts/deploy.sh` builds the face you name and publishes it; it refuses the
+plain face. `scripts/deploy-archive.sh` then publishes `/2026/`. The bucket has
+no index pages, so the archive is stored under the exact name `2026/`, and place
+pages are flat files (`places/tarifa.html`). Leave the key out to publish without
+a counter. For `404.html` to be shown, CloudFront must answer 403 and 404 from
+the bucket with `/404.html`.
 
 ## Limits
 
@@ -148,8 +191,11 @@ subpath, set `BASE_PATH` with its trailing slash at build time.
 - The terrain is bare ground at about 30 m resolution.
 - Totality lengths differ from NASA's by up to 5 seconds, because NASA uses a
   slightly smaller Moon and a different clock correction.
-- Foreign Office advice in `index.html` and `src/places.ts` was read on
-  23 December 2026. Read it again before each release.
+- The Foreign Office links were last opened on 23 December 2026 (`READ` in
+  `site/facts.ts`). They leave the page by themselves 31 days after that, so
+  read them again each month.
+- Place pages are worked out for the town centre at sea level. Tripoli is given as
+  "on the edge": NASA's table puts it just outside the path and our sums just inside.
 
 ## Licence
 
@@ -165,6 +211,11 @@ Code: [MIT](LICENSE). The data carries its own terms:
   2026f, from OpenStreetMap, ODbL.
 - Coastline: [Natural Earth](https://www.naturalearthdata.com/), public domain.
 - Path table: [NASA](https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2027Aug02Tpath.html), Fred Espenak.
+- Fonts, each under the SIL Open Font Licence, with the licence beside the files in
+  `site/faces/<face>/public/fonts/`: Grandstander and Andika (a), Old Standard (b),
+  Londrina Solid and Zilla Slab (c).
+- Every drawing is made by the code in `site/faces/<face>/draw.ts`. No photograph and
+  no outside artwork is used.
 
 ## Contributing
 

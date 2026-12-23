@@ -1,7 +1,9 @@
 import type { MapLibreMap, Marker, GeoJSONSource, MapMouseEvent } from 'maplibre-gl';
 import { track } from './analytics';
 import { findPlace, places } from './places';
-import './style.css';
+import './tool.css';
+import { showAnswer } from '@face/client.ts';
+import { answerFrom } from '../site/answer.ts';
 
 import { statusAt, startTicker } from './countdown';
 import { installErrorHandlers } from './errors';
@@ -111,6 +113,12 @@ const playBtn = $<HTMLButtonElement>('#play');
 const recordBtn = $<HTMLButtonElement>('#record');
 const shareBtn = $<HTMLButtonElement>('#share');
 const hintEl = $('#finder-hint');
+const faceEl = document.querySelector<HTMLElement>('#face-answer');
+
+/** The face's own answer. It gets the same figures the report is written from. */
+function tellFace(c: Circumstances | null) {
+  if (faceEl && event === current) showAnswer(faceEl, c && answerFrom(c, state.zone, state.label || 'this spot', state.frames), state.label);
+}
 
 // ---------------------------------------------------------------- permalink
 
@@ -355,6 +363,7 @@ async function update(lat: number, lng: number, label = '') {
   const rough = circumstances(observerAt(lat, lng, 0), event);
   if (!rough) {
     reportEl.innerHTML = whereamiHtml() + `<p>No solar eclipse is visible here on ${event.name}.</p>`;
+    tellFace(null);
     return;
   }
 
@@ -376,6 +385,7 @@ async function update(lat: number, lng: number, label = '') {
     }
   }
   reportEl.innerHTML = summary(rough) + '<p class="spinner">Checking the hills…</p>';
+  tellFace(rough);
 
   const azimuths = [rough.partialBegin, rough.peak, rough.partialEnd]
     .filter(Boolean)
@@ -406,6 +416,7 @@ async function update(lat: number, lng: number, label = '') {
   timeInput.value = String(state.frameIndex);
 
   drawSightline(lat, lng, circ.peak.sun.azimuth);
+  tellFace(circ);
   renderReport();
   renderCurrentFrame();
 
@@ -524,10 +535,10 @@ function zoneName(zone: string, at: Date) {
 function summary(c: Circumstances) {
   const main = c.edge || !c.totalBegin ? c.peak.time : c.totalBegin.time;
   const view = c.edge
-    ? `On the edge of the path · you may miss totality. Most covered at ${peakTime(c, state.zone)}`
+    ? `On the edge of the path: you may miss totality. Most covered at ${peakTime(c, state.zone)}`
     : c.totalBegin
     ? `Total for ${duration(c.totalSeconds)} from ${clock(c.totalBegin.time, state.zone, true)}`
-    : `Partial · ${coverage(c.peakObscuration)} covered at ${c.peakAt ? `${c.peakAt}, ` : ''}${peakTime(c, state.zone)}`;
+    : `Partial: ${coverage(c.peakObscuration)} covered at ${c.peakAt ? `${c.peakAt}, ` : ''}${peakTime(c, state.zone)}`;
   return `${whereamiHtml()}<strong>${view} ${zoneName(state.zone, main)}</strong>
     ${c.edge ? '<p>This spot is outside NASA’s limits for totality or within 3 km of them. Go further into the path to be sure.</p>' : ''}
     ${state.otherZone ? `<p>Clocks change at a border about a kilometre from here. On the other side this is
@@ -669,7 +680,7 @@ function renderReport() {
     }</p>
 
     ${forecast?.length ? `
-      <h3 class="section">Cloud forecast · Open-Meteo</h3>
+      <h3 class="section">Cloud forecast from Open-Meteo</h3>
       <table class="contacts">
         <thead><tr><th>Local time</th><th>Cloud cover</th></tr></thead>
         <tbody>${forecast.map(f => `<tr><td>${formatTime(f.time)}</td><td>${f.totalCloud}%</td></tr>`).join('')}</tbody>
@@ -718,8 +729,8 @@ function renderCurrentFrame() {
     : frame.sun.altitude;
 
   timeLabel.value =
-    `${formatTime(frame.time)}  ·  ${coverage(frame.obscuration)} covered` +
-    (cl <= 0 ? '  ·  hidden' : '');
+    `${formatTime(frame.time)}, ${coverage(frame.obscuration)} covered` +
+    (cl <= 0 ? ', hidden' : '');
 }
 
 let framePending = 0;

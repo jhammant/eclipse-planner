@@ -5,10 +5,11 @@
     "test": "node --experimental-strip-types --test --test-concurrency=1 tests/*.test.mjs",
     "weather": "node --experimental-strip-types scripts/weather.mjs",
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node --experimental-strip-types --no-warnings site/build.ts",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "deploy": "bash scripts/deploy.sh && bash scripts/deploy-archive.sh"
+    "deploy": "bash scripts/deploy.sh && bash scripts/deploy-archive.sh",
+    "build:faces": "for f in a b c; do FACE=$f vite build --outDir dist-$f && FACE=$f node --experimental-strip-types --no-warnings site/build.ts dist-$f || exit 1; done"
   },
   "keywords": [],
   "author": "Jon Hammant <jon@hammant.io>",

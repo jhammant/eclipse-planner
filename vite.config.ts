@@ -1,36 +1,29 @@
-import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
-import { current, archive } from './src/eclipse.ts';
-import { timetable } from './src/timetable.ts';
+import { context, document, faceId, loadFace, pages } from './site/render.ts';
 
-// Say so only when this build really counts. src/analytics.ts reads the same setting.
-const counter = process.env.VITE_POSTHOG_KEY
-  ? ' We count page views without cookies. The place you check is never part of the count.' : '';
-const footer = `<footer class="foot">Calculated in your browser with
-  <a href="https://github.com/cosinekitty/astronomy">astronomy-engine</a>.
-  Map and skyline data from <a href="https://openfreemap.org/">OpenFreeMap</a>,
-  <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a> and
-  <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>.${counter}</footer>`;
+// Which face this build wears. `plain` is the working draft, with no identity of its own.
+const id = faceId();
+const face = loadFace(id);
 
 export default defineConfig({
-  base: process.env.BASE_PATH ?? '/',
+  // Relative, so the same build opens at the top of a site or under any sub-address.
+  base: process.env.BASE_PATH ?? './',
+  publicDir: `site/faces/${id}/public`,
+  resolve: { alias: { '@face': new URL(`./site/faces/${id}`, import.meta.url).pathname } },
   build: {
     outDir: 'dist', sourcemap: true,
     rolldownOptions: { input: ['index.html', '2026/index.html'] },
   },
   plugins: [{
-    // Ship the timetable as HTML so the browser never waits for map data or
-    // runs dozens of astronomy searches before it can lay out the page.
+    // The two pages that hold the planner are written here, so the browser gets the timetable as
+    // plain HTML and never waits for map data. `site/build.ts` writes the rest after Vite.
     name: 'eclipse-planner',
     transformIndexHtml: {
       order: 'pre',
       handler(html) {
-        const event = html.includes('data-archive') ? archive : current;
-        const page = html.replace('<!-- spot -->', readFileSync('src/spot.html', 'utf8'))
-          .replace('<!-- safety -->', readFileSync('src/safety.html', 'utf8'))
-          .replace('<!-- countries -->', event.path)
-          .replace('<!-- footer -->', footer);
-        return event === current ? timetable(page) : page;
+        const ctx = context(face);
+        const path = html.includes('data-archive') ? '2026/index.html' : 'index.html';
+        return document(face, pages(face, ctx).find(p => p.path === path)!, ctx);
       },
     },
   }],

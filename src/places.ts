@@ -4,17 +4,13 @@ export interface Place {
   lat: number;
   lng: number;
   zone: string;
-  /** Foreign Office advice for this town. Read 23 December 2026. */
-  advice?: string;
 }
 
 // Town centres. Use explicit zones here as a boundary grid can put a point
 // on the wrong side of the Strait of Gibraltar.
-function group(country: string, zone: string, rows: [string, number, number][], advice?: string): Place[] {
-  return rows.map(([name, lat, lng]) => ({ name, lat, lng, country, zone, advice }));
+function group(country: string, zone: string, rows: [string, number, number][]): Place[] {
+  return rows.map(([name, lat, lng]) => ({ name, lat, lng, country, zone }));
 }
-
-const essentialOnly = 'Essential travel only';
 
 export const route = [
   ...group('Spain', 'Europe/Madrid', [
@@ -45,7 +41,7 @@ export const route = [
   ...group('Libya', 'Africa/Tripoli', [
     ['Tripoli', 32.8872, 13.1913],
     ['Benghazi', 32.1167, 20.0667],
-  ], essentialOnly),
+  ]),
   ...group('Egypt', 'Africa/Cairo', [
     ['Cairo', 30.0444, 31.2357],
     ['Luxor', 25.6872, 32.6396],
@@ -54,8 +50,8 @@ export const route = [
   ...group('Saudi Arabia', 'Asia/Riyadh', [
     ['Jeddah', 21.5433, 39.1728],
     ['Mecca', 21.3891, 39.8579],
-  ], essentialOnly),
-  ...group('Yemen', 'Asia/Aden', [['Sana’a', 15.3694, 44.191]], 'Do not travel'),
+  ]),
+  ...group('Yemen', 'Asia/Aden', [['Sana’a', 15.3694, 44.191]]),
 ];
 
 export const uk = group('UK', 'Europe/London', [

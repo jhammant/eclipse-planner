@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs after deploy.sh. That script only knows one page, so this one publishes
-# /2026/ and stops browsers keeping the small text files for a year.
+# Runs after deploy.sh. The bucket has no folder pages, so this one publishes
+# /2026/ under its exact name, and the two small files whose type S3 cannot guess.
 set -euo pipefail
 
 BUCKET="${BUCKET:-eclipse-hammantlabs-site}"
@@ -20,6 +20,6 @@ put sitemap.xml sitemap.xml "application/xml"
 
 if [ -n "$DIST_ID" ]; then
   aws cloudfront create-invalidation --distribution-id "$DIST_ID" \
-    --paths "/2026/*" "/site.webmanifest" "/sitemap.xml" >/dev/null
+    --paths "/2026" "/2026/*" "/site.webmanifest" "/sitemap.xml" >/dev/null
 fi
 echo "Archive published at /2026/"

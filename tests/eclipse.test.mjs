@@ -122,7 +122,7 @@ test('status follows the pin and never suggests when to remove glasses', async (
 test('built planner includes a working archive, safety guidance and sources', () => {
   const html = readFileSync('dist/index.html', 'utf8');
   const archive = readFileSync('dist/2026/index.html', 'utf8');
-  assert.match(html, /href="\/2026\/"/);
+  assert.match(html, /href="2026\/"/);
   assert.match(archive, /This eclipse is over/);
   assert.match(archive, /Plan for 2 August 2027/);
   assert.equal(html.match(/data-town=/g).length, route.length + uk.length);
@@ -171,12 +171,16 @@ test('every town sold as total is inside NASA’s own limits, and the edge is ma
   assert.doesNotMatch(row, /Total/);
 });
 
-test('rows carry the Foreign Office warning where one covers the town', () => {
+test('travel advice is never repeated, only linked with the day it was read', () => {
   const html = readFileSync('dist/index.html', 'utf8');
   const row = name => html.split('data-town="' + name + '"')[1].split('</tr>')[0];
-  for (const name of ['Tripoli', 'Benghazi', 'Jeddah', 'Mecca']) assert.match(row(name), /Essential travel only/);
-  assert.match(row('Sana’a'), /Do not travel/);
-  for (const name of ['Tarifa', 'Tangier', 'Luxor']) assert.doesNotMatch(row(name), /class="advice"/);
+
+  for (const name of ['Tripoli', 'Benghazi', 'Jeddah', 'Mecca', 'Sana’a', 'Tarifa']) assert.doesNotMatch(row(name), /class="advice"/);
+  assert.doesNotMatch(html, /Essential travel only|Do not travel|avoid all travel|against all travel/i);
+  const section = html.split('id="travel"')[1].split('</section>')[0];
+  assert.match(section, /We read each one on 23 December 2026/);
+  assert.equal(section.match(/href="https:\/\/www\.gov\.uk\/foreign-travel-advice\/[a-z-]+"/g).length, 12);
+  assert.match(html, /data-source="https:\/\/www\.gov\.uk\/foreign-travel-advice" data-read="2026-12-23" data-lasts="31"/);
 });
 
 test('first contact times quoted in the booking steps are the computed ones', () => {
@@ -310,9 +314,8 @@ test('visitors are warned before they search and before they share', () => {
   }
 });
 
-test('the route and the travel advice name Somalia and Sudan', () => {
+test('the route and the travel links name Somalia and Sudan', () => {
   const html = readFileSync('dist/index.html', 'utf8');
   assert.match(html, /The path crosses [^.]*Sudan[^.]*Somalia/);
-  assert.match(html, /against all travel to Yemen, Sudan and most of Libya and Somalia/);
-  assert.match(html, /Somalia<\/a> — avoid all travel to the part on the path, including Bosaso/);
+  for (const country of ['somalia', 'sudan']) assert.match(html, new RegExp(`href="https://www.gov.uk/foreign-travel-advice/${country}"`));
 });

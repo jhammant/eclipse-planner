@@ -500,7 +500,7 @@ function paintMagnifier(
   ctx.textBaseline = 'top';
   const zoom = Math.max(2, Math.round(scale / proj.pxPerDeg));
   ctx.fillText(
-    `Sun ×${zoom}${hidden ? ' · hidden' : ''}`,
+    `Sun ×${zoom}${hidden ? ', hidden' : ''}`,
     onLeft ? cx - radius : cx + radius,
     cy + radius + 5,
   );

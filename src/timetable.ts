@@ -23,9 +23,8 @@ function row(p: Place, samples: Samples) {
     : c.totalBegin ? `Total <small>${duration(c.totalSeconds)}</small>`
     : `Partial <small>${coverage(c.peakObscuration)}</small>`;
   const clock = c.totalBegin ? formatTime(c.totalBegin.time, p.zone, true) : peak;
-  const advice = p.advice ? `<a class="advice" href="#travel">${p.advice}</a>` : '';
   return `<tr data-seconds="${c.totalSeconds}" data-clear="${fraction}">
-    <th scope="row">${name}<small>${p.country}</small>${advice}</th>
+    <th scope="row">${name}<small>${p.country}</small></th>
     <td>${view}</td><td>${clock}</td><td>${Math.round(c.peak.sun.altitude)}°</td>
     <td>${clear}</td></tr>`;
 }

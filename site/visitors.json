@@ -1,0 +1,29 @@
+[
+  {
+    "who": "A family who have booked a week in Tarifa and want to know if it goes dark there",
+    "page": "/places/tarifa.html",
+    "sees": "Total in Tarifa for 4 min 41 s, from 10:44:59 CEST."
+  },
+  {
+    "who": "Somebody staying at home in London who wants to know what they will see and when",
+    "page": "/places/london.html",
+    "sees": "Partial in London: 41.8% of the Sun covered at 10:00 BST."
+  },
+  {
+    "who": "Somebody with a hotel in Granada who assumes southern Spain means totality",
+    "page": "/places/granada.html",
+    "sees": "Partial in Granada: 99.2% of the Sun covered at 10:50 CEST."
+  },
+  {
+    "who": "An eclipse chaser who types Luxor into the box on the front page",
+    "page": "/",
+    "then": { "selector": "#place-search", "type": "Luxor", "submit": true },
+    "sees": "Total in Luxor for 6 min 25 s, from 13:01:55 EEST."
+  },
+  {
+    "who": "Somebody in Tripoli, which sits on the edge of the path, where we cannot promise totality. They are shown the nearest town that is safely inside",
+    "cannot": true,
+    "page": "/places/tripoli.html",
+    "sees": "may miss totality"
+  }
+]

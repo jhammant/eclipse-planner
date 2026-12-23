@@ -1,0 +1,186 @@
+/**
+ * One place's answer, in the form every face draws from. The page generator and the
+ * browser both build it with this file, so a place page and the box on the front page
+ * can never say different things.
+ */
+import {
+  clockZone, compassPoint, coverage, duration, formatTime, peakTime, roughCoverage,
+  type BodyView, type Circumstances, type Frame,
+} from '../src/eclipse.ts';
+
+export type Kind = 'total' | 'edge' | 'partial';
+
+/** Where something is on the Sun's rim: an hour on a clock face with 12 at the top of the sky. */
+export interface Contact {
+  /** Local clock, to the second. */
+  clock: string;
+  utc: Date;
+  altitude: number;
+  azimuth: number;
+  /** Degrees clockwise from the top of the Sun as you face it. */
+  angle: number;
+  hour: number;
+}
+
+export interface Answer {
+  name: string;
+  kind: Kind;
+  /** The Sun is fully covered at maximum, and we promise it. */
+  dark: boolean;
+  /** Seconds of totality. 0 unless `kind` is total. */
+  seconds: number;
+  /** "4 min 41 s", or "" where there is none to promise. */
+  length: string;
+  /** Share of the Sun's area hidden at most, 0 to 1, capped where totality isn't promised. */
+  fraction: number;
+  /** "41.8%" */
+  covered: string;
+  /** "42%" */
+  about: string;
+  /** Share of the Sun's width hidden at most, as almanacs give it. */
+  magnitude: number;
+  /** Moon's width over the Sun's at maximum. */
+  ratio: number;
+  zone: string;
+  /** "CEST", "BST", "GMT+3" */
+  zoneName: string;
+  /** Maximum, to the minute. */
+  maxClock: string;
+  /** Sunrise or sunset cut the view short, and which. */
+  cut: 'sunrise' | 'sunset' | null;
+  first: Contact | null;
+  second: Contact | null;
+  third: Contact | null;
+  last: Contact | null;
+  sunAltitude: number;
+  sunAzimuth: number;
+  compass: string;
+  /** The Moon's centre at maximum, in Sun radii from the Sun's centre: x to the right, y up, as you face the Sun. */
+  moonX: number;
+  moonY: number;
+  /** The Moon's radius in Sun radii. */
+  moonR: number;
+  /** Five moments from first touch to last, evenly spaced, for small pictures. Empty until the whole eclipse is worked out. */
+  steps: Step[];
+}
+
+export interface Step {
+  /** Local clock, to the minute. */
+  clock: string;
+  moonX: number;
+  moonY: number;
+  moonR: number;
+  fraction: number;
+  /** Fully covered at this moment, where that is promised. */
+  dark: boolean;
+}
+
+const wrap = (deg: number) => ((((deg + 180) % 360) + 360) % 360) - 180;
+
+/** The Moon's centre from the Sun's, in Sun radii, the way it looks in the sky. */
+function offset(sun: BodyView, moon: BodyView): [number, number] {
+  const x = wrap(moon.azimuth - sun.azimuth) * Math.cos((sun.altitude * Math.PI) / 180);
+  const y = moon.altitude - sun.altitude;
+  return [x / sun.angularRadius, y / sun.angularRadius];
+}
+
+function contact(frame: Frame | null, zone: string, towardsMoon: boolean): Contact | null {
+  if (!frame) return null;
+  const [x, y] = offset(frame.sun, frame.moon);
+  // The outer contacts touch on the Moon's side. The last and first light of totality sit on the far side.
+  const sign = towardsMoon ? 1 : -1;
+  const angle = ((Math.atan2(sign * x, sign * y) * 180) / Math.PI + 360) % 360;
+  return {
+    clock: formatTime(frame.time, zone, true),
+    utc: frame.time,
+    altitude: frame.sun.altitude,
+    azimuth: frame.sun.azimuth,
+    angle,
+    hour: Math.round(angle / 30) % 12 || 12,
+  };
+}
+
+export function zoneName(zone: string, at: Date): string {
+  const name = new Intl.DateTimeFormat('en-GB', { timeZone: clockZone(zone, at), timeZoneName: 'short' })
+    .formatToParts(at).find(part => part.type === 'timeZoneName')?.value ?? 'UTC';
+  // A town's clock with no offset is called GMT by the people who live by it.
+  return name === 'UTC' ? 'GMT' : name;
+}
+
+/** `frames` is the whole eclipse in even steps, as `timeline` gives it. */
+export function answerFrom(c: Circumstances, zone: string, name: string, frames: Frame[] = []): Answer {
+  const total = c.totalSeconds > 0 && !c.edge && c.totalBegin !== null;
+  const { sun, moon, separation } = c.peak;
+  const [moonX, moonY] = offset(sun, moon);
+  const shown = (frame: Frame | null) => (total ? frame : null);
+  return {
+    name,
+    kind: c.edge ? 'edge' : total ? 'total' : 'partial',
+    dark: total,
+    seconds: total ? c.totalSeconds : 0,
+    length: total ? duration(c.totalSeconds) : '',
+    fraction: c.peakObscuration,
+    covered: coverage(c.peakObscuration),
+    about: roughCoverage(c.peakObscuration),
+    magnitude: Math.max(0, Math.min(1, (sun.angularRadius + moon.angularRadius - separation) / (2 * sun.angularRadius))),
+    ratio: moon.angularRadius / sun.angularRadius,
+    zone,
+    zoneName: zoneName(zone, c.peak.time),
+    maxClock: peakTime(c, zone),
+    cut: c.peakAt,
+    first: contact(c.partialBegin, zone, true),
+    second: contact(shown(c.totalBegin), zone, false),
+    third: contact(shown(c.totalEnd), zone, false),
+    last: contact(c.partialEnd, zone, true),
+    sunAltitude: Math.max(0, sun.altitude),
+    sunAzimuth: sun.azimuth,
+    compass: compassPoint(sun.azimuth),
+    moonX, moonY,
+    moonR: moon.angularRadius / sun.angularRadius,
+    // Five moments. The middle one is the deepest, which is not always halfway by the clock.
+    steps: frames.length < 5 ? [] : [0, 0.25, 0.5, 0.75, 1].map(t => frames[Math.round(t * (frames.length - 1))]).map((f, i) => {
+      if (i === 2) f = c.peak;
+      const [x, y] = offset(f.sun, f.moon);
+      return { clock: formatTime(f.time, zone), moonX: x, moonY: y, moonR: f.moon.angularRadius / f.sun.angularRadius, fraction: i === 2 ? c.peakObscuration : f.obscuration, dark: total && (i === 2 || f.obscuration >= 1) };
+    }),
+  };
+}
+
+/** "tarifa" from "Tarifa", "sana-a" from "Sana’a": the name a place's page goes by. */
+export const slugOf = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+/** "4 minutes 41 seconds", for sentences. */
+export function longLength(seconds: number): string {
+  const s = Math.round(seconds);
+  const [m, r] = [Math.floor(s / 60), s % 60];
+  const part = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  return [m ? part(m, 'minute') : '', r || !m ? part(r, 'second') : ''].filter(Boolean).join(' ');
+}
+
+/** "half past ten" is nobody's clock: "10:44" from "10:44:59". */
+export const toMinute = (clock: string) => clock.slice(0, 5);
+
+/** The outline of the lit part of the Sun at maximum, in a box from -1 to 1 with y down. Empty when it is all hidden. */
+export function litSun(a: { dark: boolean; moonX: number; moonY: number; moonR: number; fraction: number }, flip = false): string {
+  if (a.dark) return '';
+  const R = a.moonR;
+  const real = Math.hypot(a.moonX, a.moonY);
+  if (real >= 1 + R || a.fraction <= 0) return 'M-1 0A1 1 0 1 0 1 0A1 1 0 1 0-1 0Z';
+  // Where totality isn't promised the picture keeps a thin rim of Sun, whatever the sums say.
+  const d = Math.max(real, R - 1 + 0.03);
+  const scale = real > 0 ? d / real : 0;
+  // A pinhole turns the picture upside down and back to front.
+  const f = flip ? -1 : 1;
+  const [mx, my] = real > 0 ? [f * a.moonX * scale, -f * a.moonY * scale] : [f * d, 0];
+  // Where the two rims cross.
+  const along = (d * d + 1 - R * R) / (2 * d);
+  const half = Math.sqrt(Math.max(0, 1 - along * along));
+  const [ux, uy] = [mx / d, my / d];
+  const p1 = [along * ux - half * uy, along * uy + half * ux];
+  const p2 = [along * ux + half * uy, along * uy - half * ux];
+  const n = (v: number) => v.toFixed(3);
+  // Round the far side of the Sun, then back along the Moon's rim.
+  const big = along < 0 ? 0 : 1;
+  const moonBig = along > d ? 1 : 0;
+  return `M${n(p1[0])} ${n(p1[1])}A1 1 0 ${big} 1 ${n(p2[0])} ${n(p2[1])}A${n(R)} ${n(R)} 0 ${moonBig} 0 ${n(p1[0])} ${n(p1[1])}Z`;
+}

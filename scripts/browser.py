@@ -232,7 +232,7 @@ def main():
             figure = built[built.index('<figure class="path-map">'):built.index('</figure>')]
             page.evaluate("html => document.querySelector('#map-slot').innerHTML = html", figure)
             page.evaluate('document.fonts.ready')
-            page.screenshot(path=ROOT / 'public/eclipse-2027.png')
+            page.screenshot(path=ROOT / 'site/faces/plain/public/eclipse-2027.png')
             browser.close()
         elif options.live:
             browser = getattr(pw, options.engine).launch(headless=True, args=args)
