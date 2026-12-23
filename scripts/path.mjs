@@ -1,4 +1,4 @@
-// Builds src/path.json: NASA's path table and a clipped coastline for the map.
+// Builds src/limits.json from NASA's path table and src/path.json, a clipped coastline for the map.
 // node scripts/path.mjs
 import { writeFile } from 'node:fs/promises';
 
@@ -59,6 +59,7 @@ const land = await (await get(EARTH + 'ne_50m_land.geojson')).json();
 const coast = land.features.flatMap(({ geometry: g }) => g.type === 'Polygon' ? [g.coordinates] : g.coordinates)
   .flatMap(polygon => polygon.map(ring => thin(clip(ring.slice(0, -1))))).filter(ring => ring.length > 4);
 
+await writeFile(new URL('../src/limits.json', import.meta.url), JSON.stringify(rows) + '\n');
 await writeFile(new URL('../src/path.json', import.meta.url),
-  JSON.stringify({ frame: [WEST, SOUTH, EAST, NORTH], rows, coast }) + '\n');
+  JSON.stringify({ frame: [WEST, SOUTH, EAST, NORTH], coast }) + '\n');
 console.log(rows.length, 'NASA rows,', coast.length, 'coastlines');

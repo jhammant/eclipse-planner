@@ -241,6 +241,8 @@ button.ghost:hover:not(:disabled) { color: var(--ink); }
 
 .finder-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .finder-hint { margin: 8px 0 0; font-size: 13px; color: var(--ink-dim); }
+.privacy { margin: 8px 0; font-size: 13px; color: var(--ink-dim); }
+.report-panel .privacy { padding: 0 14px; }
 
 /* ---------- layout ---------- */
 

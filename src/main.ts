@@ -1,7 +1,6 @@
 import type { MapLibreMap, Marker, GeoJSONSource, MapMouseEvent } from 'maplibre-gl';
-import tzlookup from 'tz-lookup';
 import { track } from './analytics';
-import { findPlace } from './places';
+import { findPlace, places } from './places';
 import './style.css';
 
 import { statusAt, startTicker } from './countdown';
@@ -24,7 +23,7 @@ import {
   coverage,
   duration,
   observerAt,
-  onEdge,
+  NOT_QUITE,
   peakTime,
   timeline,
   type Circumstances,
@@ -52,6 +51,8 @@ const TERRAIN_SOURCE = 'terrarium';
 
 interface State {
   zone: string;
+  /** Another clock within about a kilometre, when the pin is beside such a border. */
+  otherZone: string | undefined;
   lat: number;
   lng: number;
   label: string;
@@ -80,6 +81,7 @@ const state: State = {
   lat: 0,
   lng: 0,
   zone: 'UTC',
+  otherZone: undefined,
   label: '',
   profile: null,
   circ: null,
@@ -162,7 +164,9 @@ function writeHash(lat: number, lng: number, label: string) {
   const h = new URLSearchParams();
   h.set('lat', lat.toFixed(5));
   h.set('lng', lng.toFixed(5));
-  if (label) h.set('at', label);
+  // Only a town from our own list. A search returns a full address, which would
+  // put somebody's home in a link they pass on.
+  if (findPlace(label)) h.set('at', label);
   if (state.nearHeight > 0) {
     h.set('nh', String(state.nearHeight));
     h.set('nd', String(state.nearDistance));
@@ -192,7 +196,7 @@ async function loadMap() {
     await import('maplibre-gl/dist/maplibre-gl.css');
     createMap(lib);
   } catch {
-    $('#map').textContent = 'Map unavailable. You can still check a town or address.';
+    $('#map').textContent = 'Map unavailable. You can still check a town or postcode.';
   }
 }
 
@@ -332,10 +336,10 @@ async function update(lat: number, lng: number, label = '') {
   $('.layout').hidden = false;
   marker?.setLngLat([lng, lat]);
   void loadMap();
-  state.zone = tzlookup(lat, lng);
   state.lat = lat;
   state.lng = lng;
   state.label = label;
+  state.otherZone = undefined;
   state.forecast = undefined;
   state.buildings = 'pending';
   state.insideBuilding = false;
@@ -353,6 +357,24 @@ async function update(lat: number, lng: number, label = '') {
   if (!rough) {
     reportEl.innerHTML = whereamiHtml() + `<p>No solar eclipse is visible here on ${event.name}.</p>`;
     return;
+  }
+
+  // Our own towns carry their zone, so they still work without a connection.
+  const town = places.find(p => p.lat === lat && p.lng === lng);
+  if (town) {
+    state.zone = town.zone;
+  } else {
+    reportEl.innerHTML = whereamiHtml() + '<p class="spinner">Finding the local time…</p>';
+    try {
+      const { zoneAt, otherClock } = await import('./zones');
+      if (gen !== generation) return;
+      state.zone = zoneAt(lat, lng);
+      state.otherZone = otherClock(lat, lng, rough.peak.time);
+    } catch {
+      if (gen !== generation) return;
+      reportEl.innerHTML = whereamiHtml() + '<p>The local time could not be loaded. Check your connection and try again.</p>';
+      return;
+    }
   }
   reportEl.innerHTML = summary(rough) + '<p class="spinner">Checking the hills…</p>';
 
@@ -494,18 +516,24 @@ function buildingsNote(): string {
     ${BUILDING_RADIUS_M} m.`;
 }
 
+function zoneName(zone: string, at: Date) {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: clockZone(zone, at), timeZoneName: 'short',
+  }).formatToParts(at).find(part => part.type === 'timeZoneName')?.value;
+}
+
 function summary(c: Circumstances) {
-  const zone = new Intl.DateTimeFormat('en-GB', {
-    timeZone: clockZone(state.zone, c.peak.time), timeZoneName: 'short',
-  }).formatToParts(c.peak.time).find(part => part.type === 'timeZoneName')?.value;
-  const view = onEdge(c)
-    ? `On the edge · under a minute of totality at ${clock(c.totalBegin!.time, state.zone)}, or none`
+  const main = c.edge || !c.totalBegin ? c.peak.time : c.totalBegin.time;
+  const view = c.edge
+    ? `On the edge of the path · you may miss totality. Most covered at ${peakTime(c, state.zone)}`
     : c.totalBegin
     ? `Total for ${duration(c.totalSeconds)} from ${clock(c.totalBegin.time, state.zone, true)}`
-    : `Partial · ${coverage(c.peakObscuration)} covered at ${peakTime(c, state.zone)}`;
-  return `${whereamiHtml()}<strong>${view} ${zone}</strong>
-    ${onEdge(c) ? '<p>Maps of the path differ by a few kilometres here. Move further in to be sure.</p>' : ''}
-    <p>Use ISO 12312-2 eclipse glasses ${c.totalBegin ? 'for every partial phase' : 'throughout'}.
+    : `Partial · ${coverage(c.peakObscuration)} covered at ${c.peakAt ? `${c.peakAt}, ` : ''}${peakTime(c, state.zone)}`;
+  return `${whereamiHtml()}<strong>${view} ${zoneName(state.zone, main)}</strong>
+    ${c.edge ? '<p>This spot is outside NASA’s limits for totality or within 3 km of them. Go further into the path to be sure.</p>' : ''}
+    ${state.otherZone ? `<p>Clocks change at a border about a kilometre from here. On the other side this is
+      ${clock(main, state.otherZone)} ${zoneName(state.otherZone, main)}. Check which side you’ll be on.</p>` : ''}
+    <p>Use ISO 12312-2 eclipse glasses ${c.totalBegin && !c.edge ? 'for every partial phase' : 'throughout'}.
     <a href="#safety">Watch safely</a></p>`;
 }
 
@@ -556,6 +584,13 @@ function renderReport() {
     detail = `The Sun stays behind ${blockerWord}${
       blocker ? ` about ${Math.round(blocker.distance)} m away` : ''
     } for the whole eclipse. You need somewhere with a clear view towards ${compassPoint(circ.peak.sun.azimuth)}.`;
+  } else if (circ.peakAt) {
+    tone = 'warn';
+    headline = `Most covered at ${circ.peakAt}`;
+    detail = `${circ.peakAt === 'sunset'
+      ? 'The Sun sets while the Moon is still moving across it.'
+      : 'The deepest part is over before the Sun rises.'} You may see up to ${coverage(bestVis)} covered
+      above your skyline. You need an open view towards ${compassPoint(circ.peak.sun.azimuth)}.`;
   } else if (peakClear <= 0) {
     tone = 'warn';
     headline = 'Hidden at maximum';
@@ -598,7 +633,7 @@ function renderReport() {
 
     <div class="stat-row">
       <div class="stat">
-        <div class="label">Maximum at</div>
+        <div class="label">${circ.peakAt ? 'Most covered' : 'Maximum at'}</div>
         <div class="value">${peakTime(circ, state.zone)}</div>
       </div>
       <div class="stat">
@@ -607,7 +642,7 @@ function renderReport() {
       </div>
       <div class="stat">
         <div class="label">Sun altitude</div>
-        <div class="value">${circ.peak.sun.altitude.toFixed(1)}°</div>
+        <div class="value">${Math.max(0, circ.peak.sun.altitude).toFixed(1)}°</div>
       </div>
       <div class="stat">
         <div class="label">Ground height</div>
@@ -621,11 +656,11 @@ function renderReport() {
         <tr><th>Stage</th><th>Time</th><th>Alt</th><th>Bearing</th><th>Sky clearance</th></tr>
       </thead>
       <tbody>
-        ${contactRow('First contact', circ.partialBegin, profile)}
-        ${contactRow('Totality starts', circ.totalBegin, profile)}
-        ${contactRow('Maximum', circ.peak, profile)}
-        ${contactRow('Totality ends', circ.totalEnd, profile)}
-        ${contactRow('Last contact', circ.partialEnd, profile)}
+        ${contactRow(circ.sunrise ? 'Sunrise' : 'First contact', circ.partialBegin, profile)}
+        ${contactRow(circ.edge ? 'Totality may start' : 'Totality starts', circ.totalBegin, profile)}
+        ${circ.peakAt ? '' : contactRow('Maximum', circ.peak, profile)}
+        ${contactRow(circ.edge ? 'Totality may end' : 'Totality ends', circ.totalEnd, profile)}
+        ${contactRow(circ.sunset ? 'Sunset' : 'Last contact', circ.partialEnd, profile)}
       </tbody>
     </table>
     <p class="note">${buildingsNote()}${
@@ -684,7 +719,7 @@ function renderCurrentFrame() {
     : frame.sun.altitude;
 
   timeLabel.value =
-    `${formatTime(frame.time)}  ·  ${coverage(frame.obscuration)} covered` +
+    `${formatTime(frame.time)}  ·  ${coverage(state.circ?.edge ? Math.min(frame.obscuration, NOT_QUITE) : frame.obscuration)} covered` +
     (cl <= 0 ? '  ·  hidden' : '');
 }
 
@@ -798,7 +833,7 @@ recordBtn.addEventListener('click', () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `eclipse-${event.date}-${state.lat.toFixed(3)}_${state.lng.toFixed(3)}.webm`;
+    a.download = `eclipse-${event.date}.webm`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
 
@@ -919,7 +954,7 @@ $<HTMLButtonElement>('#use-location').addEventListener('click', () => {
     (pos) => {
       goTo(pos.coords.latitude, pos.coords.longitude, 'My location');
     },
-    () => setHint('Location unavailable — type an address instead.'),
+    () => setHint('Location unavailable — type a town or postcode instead.'),
     { enableHighAccuracy: true, timeout: 10_000 },
   );
 });
@@ -991,6 +1026,12 @@ function paintShadeGrid(
 findBtn.addEventListener('click', async () => {
   if (!state.circ) {
     setHint('Still working out your view — try again in a moment.');
+    return;
+  }
+
+  if (state.circ.peakAt) {
+    setHint(`The Sun is on the horizon at ${state.circ.peakAt}, so this check can't help. Look for an open view ` +
+      `towards ${compassPoint(state.circ.peak.sun.azimuth)}.`);
     return;
   }
 

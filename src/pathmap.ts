@@ -1,5 +1,6 @@
 import data from './path.json' with { type: 'json' };
-import { circumstances, duration, observerAt, onEdge } from './eclipse.ts';
+import rows from './limits.json' with { type: 'json' };
+import { circumstances, duration, observerAt } from './eclipse.ts';
 import { findPlace } from './places.ts';
 
 /** Drawn at build time from NASA's path table, so the browser gets a plain picture. */
@@ -36,7 +37,7 @@ const labels: Label[] = [
 function town({ town: name, dx, dy, anchor, minor }: Label): string {
   const p = findPlace(name)!;
   const c = circumstances(observerAt(p.lat, p.lng, 0))!;
-  const total = c.totalSeconds > 0 && !onEdge(c);
+  const total = c.totalSeconds > 0 && !c.edge;
   const length = total ? ` <tspan class="length">${duration(c.totalSeconds)}</tspan>` : '';
   return `<g class="${total ? 'total' : 'partial'}${minor ? ' minor' : ''}" transform="translate(${x(p.lng)} ${y(p.lat)})">
     <circle r="6"/><text x="${dx}" y="${dy}" text-anchor="${anchor}">${name}${length}</text></g>`;
@@ -44,14 +45,14 @@ function town({ town: name, dx, dy, anchor, minor }: Label): string {
 
 export function pathMap(): string {
   const coast = data.coast.map(ring => line(ring.map(([lng, lat]) => [lat, lng])) + 'Z').join('');
-  const band = line([...data.rows.map(r => r.north), ...data.rows.map(r => r.south).reverse()]) + 'Z';
+  const band = line([...rows.map(r => r.north), ...rows.map(r => r.south).reverse()]) + 'Z';
   return `<figure class="path-map">
-  <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Map of the path of totality, from the Atlantic across the Strait of Gibraltar, North Africa, Luxor and Jeddah to Yemen. The table below has the same places with times.">
+  <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Map of the path of totality, from the Atlantic across the Strait of Gibraltar, North Africa, Luxor and Jeddah to Yemen. It then crosses the tip of Somalia, off this map. The table below has the same places with times.">
     <path class="land" d="${coast}"/>
     <path class="band" d="${band}"/>
-    <path class="centre" d="${line(data.rows.map(r => r.centre))}"/>
+    <path class="centre" d="${line(rows.map(r => r.centre))}"/>
     ${labels.map(town).join('\n    ')}
   </svg>
-  <figcaption>Inside the broad band the Sun is fully covered. Open circles are towns that miss it, however close they look.</figcaption>
+  <figcaption>Inside the broad band the Sun is fully covered. Open circles are towns that miss it, however close they look. Past the corner of this map the band goes on across the tip of Somalia and the Indian Ocean.</figcaption>
 </figure>`;
 }

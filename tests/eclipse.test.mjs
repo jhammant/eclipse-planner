@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { findPlace, route, uk } from '../src/places.ts';
 import * as sky from '../src/eclipse.ts';
+import { otherClock, zoneAt } from '../src/zones.ts';
 
 const at = (lat, lng, event) => sky.circumstances(sky.observerAt(lat, lng, 0), event);
 function close(actual, expected, tolerance) {
@@ -127,7 +128,7 @@ test('built planner includes a working archive, safety guidance and sources', ()
   assert.equal(html.match(/data-town=/g).length, route.length + uk.length);
   const advice = html.matchAll(/gov\.uk\/foreign-travel-advice\/([a-z-]+)/g);
   assert.deepEqual([...new Set([...advice].map(m => m[1]))].sort(),
-    ['algeria', 'egypt', 'gibraltar', 'libya', 'morocco', 'saudi-arabia', 'spain', 'tunisia', 'yemen']);
+    ['algeria', 'british-indian-ocean-territory', 'egypt', 'gibraltar', 'libya', 'morocco', 'saudi-arabia', 'somalia', 'spain', 'sudan', 'tunisia', 'yemen']);
   assert.doesNotMatch(html, /<!-- (map|route|uk|weather|countries|spot|safety|footer) -->/);
   assert.doesNotMatch(html, /cloud figures are unavailable/);
   for (const page of [html, archive]) {
@@ -149,7 +150,7 @@ test('UK timetable rounds maximum to the nearest minute', () => {
   }
 });
 
-const { rows } = JSON.parse(readFileSync('src/path.json', 'utf8'));
+const rows = JSON.parse(readFileSync('src/limits.json', 'utf8'));
 /** Latitude of NASA's north or south limit at a longitude. */
 function limit(side, lng) {
   const i = rows.findIndex((r, n) => n && rows[n - 1][side][1] <= lng && lng <= r[side][1]);
@@ -161,9 +162,9 @@ test('every town sold as total is inside NASA’s own limits, and the edge is ma
   for (const p of route) {
     const c = at(p.lat, p.lng);
     const inside = p.lat < limit('north', p.lng) && p.lat > limit('south', p.lng);
-    assert.equal(c.totalSeconds > 0 && !sky.onEdge(c), inside, p.name);
+    assert.equal(c.totalSeconds > 0 && !c.edge, inside, p.name);
   }
-  assert.equal(sky.onEdge(at(findPlace('Tripoli').lat, findPlace('Tripoli').lng)), true);
+  assert.equal(at(findPlace('Tripoli').lat, findPlace('Tripoli').lng).edge, true);
   const html = readFileSync('dist/index.html', 'utf8');
   const row = html.split('data-town="Tripoli"')[1].split('</tr>')[0];
   assert.match(row, /Edge/);
@@ -207,4 +208,111 @@ test('clocks match the current time zone record, even on a machine with an old o
   }
   // The 2026 archive is before the change.
   assert.equal(sky.formatTime(new Date('2026-08-12T17:00Z'), 'Africa/Casablanca'), '18:00');
+});
+
+test('no spot beyond NASA’s limits is promised totality, however long our sums make it', () => {
+  // The reviewer's pin: 72 seconds by our sums, half a kilometre outside NASA's limit.
+  const c = at(24.27, 32.867);
+  assert.ok(c.totalSeconds > 60);
+  assert.equal(c.edge, true);
+  assert.doesNotMatch(sky.coverage(c.peakObscuration), /100/);
+  assert.equal(at(25.6872, 32.6396).edge, false);
+
+  // NASA's own points: on the line and 2 km inside are edge, 5 km inside is total.
+  for (const [side, inward] of [['north', -1], ['south', 1]]) {
+    for (const row of rows.slice(6, -6).filter((_, i) => i % 6 === 0)) {
+      const [lat, lng] = row[side];
+      const seen = km => at(lat + inward * km / 111.2, lng);
+      const label = `${side} ${row.ut}`;
+      assert.equal(seen(0).edge || seen(0).totalSeconds === 0, true, label);
+      assert.equal(seen(2).edge, true, label);
+      assert.equal(seen(6).edge, false, label);
+      assert.ok(seen(6).totalSeconds > 0, label);
+      const outside = seen(-2);
+      assert.ok(outside.edge || outside.totalSeconds === 0, label);
+    }
+  }
+});
+
+test('limits between NASA’s two-minute points are good to a few hundred metres', () => {
+  const half = rows.filter((_, i) => i % 2 === 0);
+  for (let i = 9; i < rows.length - 11; i += 2) {
+    for (const side of ['north', 'south']) close(sky.kmInside(half, ...rows[i][side]), 0, 0.3);
+  }
+  assert.equal(sky.kmInside(rows, 28.5, -43), null);
+});
+
+test('clocks follow the real border, not a grid', () => {
+  for (const [name, lat, lng, zone] of [
+    ['Playa Ribera, Ceuta', 35.88708, -5.31547, 'Africa/Ceuta'],
+    ['Fnideq', 35.849, -5.357, 'Africa/Casablanca'],
+    ['Melilla', 35.2923, -2.9381, 'Africa/Ceuta'],
+    ['Nador', 35.1688, -2.9335, 'Africa/Casablanca'],
+    ['Oujda', 34.6814, -1.9086, 'Africa/Casablanca'],
+    ['Siwa', 29.2032, 25.5195, 'Africa/Cairo'],
+    ['El Salloum', 31.555, 25.16, 'Africa/Cairo'],
+    ['Hala’ib', 22.222, 36.648, 'Africa/Cairo'],
+    ['Bosaso', 11.2842, 49.1816, 'Africa/Mogadishu'],
+    ['Lampedusa', 35.5025, 12.609, 'Europe/Rome'],
+    ['London', 51.5074, -0.1278, 'Europe/London'],
+    ['Singapore', 1.284, 103.851, 'Asia/Singapore'],
+  ]) assert.equal(zoneAt(lat, lng), zone, name);
+  for (const p of [...route, ...uk]) assert.equal(zoneAt(p.lat, p.lng), p.zone, p.name);
+
+  const c = at(35.88708, -5.31547);
+  assert.equal(sky.formatTime(c.totalBegin.time, zoneAt(35.88708, -5.31547)), '10:45');
+});
+
+test('a pin beside a border is told about the other clock', () => {
+  const noon = new Date('2027-08-02T10:00Z');
+  assert.equal(otherClock(35.8715, -5.3435, noon), 'Africa/Casablanca');
+  assert.equal(otherClock(35.262, -2.933, noon), 'Africa/Ceuta');
+  // Spain and Gibraltar keep the same time, so there is nothing to say.
+  assert.equal(otherClock(36.155, -5.347, noon), undefined);
+  assert.equal(otherClock(25.6872, 32.6396, noon), undefined);
+});
+
+test('nothing below the horizon is offered as something to see', async () => {
+  const { statusAt } = await import('../src/countdown.ts');
+  // Sunset in Singapore is 19:16 that day. The true maximum is 19:37.
+  const c = at(1.284, 103.851);
+  assert.equal(c.peakAt, 'sunset');
+  assert.equal(sky.peakTime(c, 'Asia/Singapore'), '19:16');
+  close(100 * c.peakObscuration, 24.7, 0.5);
+  close(+c.partialEnd.time, +c.peak.time, 1000);
+  assert.match(statusAt(new Date('2027-08-01'), c, [c.peak], 'Asia/Singapore').detail, /most covered at sunset, 19:16/);
+  assert.doesNotMatch(statusAt(c.partialBegin.time, c, [c.peak], 'Asia/Singapore').detail, /19:37/);
+
+  const dawn = at(25, -55);
+  assert.equal(dawn.peakAt, 'sunrise');
+  close(+dawn.partialBegin.time, +dawn.peak.time, 1000);
+  assert.match(statusAt(new Date('2027-08-01'), dawn, [dawn.peak], 'UTC').detail, /already past its deepest/);
+
+  for (let lng = -60; lng <= 110; lng += 10) for (let lat = -40; lat <= 60; lat += 10) {
+    const seen = at(lat, lng);
+    if (!seen) continue;
+    for (const f of [seen.partialBegin, seen.totalBegin, seen.peak, seen.totalEnd, seen.partialEnd]) {
+      assert.ok(!f || f.sun.altitude > -0.3, `${lat}, ${lng}`);
+    }
+  }
+  // Where the Sun stays up nothing is cut.
+  const tarifa = at(36.0143, -5.6044);
+  assert.deepEqual([tarifa.sunrise, tarifa.sunset, tarifa.peakAt], [false, false, null]);
+});
+
+test('visitors are warned before they search and before they share', () => {
+  for (const file of ['dist/index.html', 'dist/2026/index.html']) {
+    const html = readFileSync(file, 'utf8');
+    assert.match(html, /aria-describedby="search-privacy"/);
+    assert.match(html, /id="search-privacy">[^<]*OpenStreetMap[^<]*house number[^<]*exact spot/);
+    assert.match(html, /aria-describedby="share-privacy"/);
+    assert.match(html, /id="share-privacy">[^<]*exact spot/);
+  }
+});
+
+test('the route and the travel advice name Somalia and Sudan', () => {
+  const html = readFileSync('dist/index.html', 'utf8');
+  assert.match(html, /The path crosses [^.]*Sudan[^.]*Somalia/);
+  assert.match(html, /against all travel to Yemen, Sudan and most of Libya and Somalia/);
+  assert.match(html, /Somalia<\/a> — avoid all travel to the part on the path, including Bosaso/);
 });

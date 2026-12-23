@@ -6,15 +6,17 @@
 
     <section class="finder" id="spot">
       <form class="search" id="search-form" role="search" autocomplete="off">
-        <label class="sr-only" for="place-search">Your address, postcode or place</label>
+        <label class="sr-only" for="place-search">Town, street or postcode</label>
         <input
           id="place-search"
           type="search"
-          placeholder="Town or address"
+          placeholder="Town or postcode"
+          aria-describedby="search-privacy"
           enterkeyhint="search"
         />
         <button type="submit" id="search-go">Check</button>
       </form>
+      <p class="privacy" id="search-privacy">Your search goes to OpenStreetMap’s address service. Leave out names and your house number: a town, street or postcode is enough. The map, height, building and weather services are sent the exact spot you check.</p>
       <div class="finder-actions">
         <button type="button" id="use-location" class="ghost">Use my location</button>
         <button type="button" id="find-best" hidden class="ghost">Where can I see it?</button>
@@ -26,10 +28,11 @@
       <section class="panel report-panel">
         <div class="panel-head">
           <h2 id="report-title" tabindex="-1">What happens there</h2>
-          <button type="button" id="share" class="ghost">Copy link</button>
+          <button type="button" id="share" class="ghost" aria-describedby="share-privacy">Copy link</button>
         </div>
+        <p class="privacy" id="share-privacy">The link and the address bar hold this exact spot. If it’s your home, anyone with the link can find it.</p>
         <div id="report" class="report" aria-live="polite">
-          <p class="placeholder">Enter an address to see the local circumstances.</p>
+          <p class="placeholder">Enter a place to see the local circumstances.</p>
         </div>
       </section>
 

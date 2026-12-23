@@ -55,7 +55,12 @@ export function statusAt(now: Date, circ: Circumstances, frames: Frame[], zone: 
     return {
       phase: 'before',
       headline: `Starts in ${humanGap(gap)}`,
-      detail: `First bite out of the Sun at ${formatTime(begin)}, maximum at ${peakTime(circ, zone)}.`,
+      detail: (circ.sunrise
+        ? `The Sun rises at ${formatTime(begin)} with the eclipse under way`
+        : `First bite out of the Sun at ${formatTime(begin)}`) +
+        (circ.peakAt === 'sunrise' ? ', already past its deepest.'
+          : circ.peakAt ? `, most covered at sunset, ${peakTime(circ, zone)}.`
+          : `, maximum at ${peakTime(circ, zone)}.`),
       // Tick every second in the last few minutes, otherwise every half minute.
       refreshMs: gap < 5 * 60_000 ? 1000 : 30_000,
     };
@@ -77,14 +82,15 @@ export function statusAt(now: Date, circ: Circumstances, frames: Frame[], zone: 
     // Never display a live signal to remove glasses.
     const covered = pct === 100 ? 'over 99%' : `${pct}%`;
     const dir = nearest ? `${compassPoint(nearest.sun.azimuth)}` : '';
+    const finish = circ.sunset ? 'The Sun sets' : 'It finishes';
     const past = t > circ.peak.time.getTime();
 
     return {
       phase: 'during',
       headline: `Happening now — ${covered} covered`,
       detail: past
-        ? `Past maximum. It finishes at ${formatTime(end)}. Look ${dir} — and only through eclipse glasses.`
-        : `Deepest at ${peakTime(circ, zone)}. Look ${dir} — and only through eclipse glasses.`,
+        ? `Past maximum. ${finish} at ${formatTime(end)}. Look ${dir} — and only through eclipse glasses.`
+        : `Deepest at ${circ.peakAt ? 'sunset, ' : ''}${peakTime(circ, zone)}. Look ${dir} — and only through eclipse glasses.`,
       refreshMs: 1000,
     };
   }
@@ -92,7 +98,7 @@ export function statusAt(now: Date, circ: Circumstances, frames: Frame[], zone: 
   return {
     phase: 'after',
     headline: 'It’s over',
-    detail: `The eclipse finished at ${formatTime(end)}.`,
+    detail: `${circ.sunset ? 'The Sun set' : 'The eclipse finished'} at ${formatTime(end)}.`,
     // Nothing further will change; check rarely in case the tab is left open.
     refreshMs: 60_000,
   };

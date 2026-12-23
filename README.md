@@ -19,8 +19,12 @@ An old link to the homepage with a fragment such as
 - The figures are sea-level estimates. Tests compare the middle and length of
   totality with eight points on [NASA’s centre line](https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2027Aug02Tpath.html).
   Allow a few seconds for differences. Check your exact position near the edge.
-- “Edge” means under a minute of totality by our sums. NASA's path can stop
-  about 3 km short of ours there, so the place may get none. Tripoli is one.
+- “Edge” means a spot where our sums give totality but NASA's limits put it outside,
+  or less than 3 km inside. Every pin is checked against
+  [NASA's table](https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2027Aug02Tpath.html),
+  which stops about 3 km short of our southern limit. Tripoli is one.
+- If the Sun rises or sets during the eclipse, times and shares cover only what can be
+  seen. In Singapore the figure is for sunset, not for the maximum 21 minutes later.
 - The map is drawn at build time from NASA's table and Natural Earth's coastline.
 - Clear sky is the number of years from 1996 to 2025 with less than 30% cloud on
   2 August, at the full UTC hour nearest to maximum. ERA5 is a coarse grid
@@ -41,8 +45,12 @@ Vite renders the tables into HTML at build time. The skyline calculation runs
 in the browser after a search, a tap on a town, a location request or a shared
 pin. Town names in the timetable work offline once the page has loaded.
 Other searches send the submitted query to Nominatim. Map, terrain, building
-and short-range forecast providers receive the relevant area. Shared links
-include the pin and its label.
+and short-range forecast providers receive the spot being checked. Shared links
+include the exact pin and, for a town from the timetable, its name. They never
+include the address a search returned. The page says all this beside the search
+box and the link button, because
+[Nominatim asks](https://operations.osmfoundation.org/policies/nominatim/) people
+not to submit personal data.
 
 The page counter in `src/analytics.ts` is off unless `VITE_POSTHOG_KEY` is set at
 build time. It sends the host and page, never the address or pin. Don't add a
@@ -95,7 +103,12 @@ It replaces the file only after all samples pass validation. Rebuild to embed
 the results. Without observations the table shows dashes and disables sorting
 by clear sky.
 
-`node scripts/path.mjs` rebuilds `src/path.json` from NASA's table and Natural Earth.
+`node scripts/path.mjs` rebuilds `src/limits.json` from NASA's table and
+`src/path.json` from Natural Earth's coastline.
+
+`src/zones.json` holds time zone outlines for the countries on and beside the path,
+made by `scripts/zones.mjs`. `tz-lookup` covers the rest of the world. It is a coarse
+grid, and near borders it can be tens of kilometres out.
 
 With Python Playwright and its Chromium and WebKit browsers installed,
 run each check separately. The script serves local files through interception
@@ -146,6 +159,8 @@ Code: [MIT](LICENSE). The data carries its own terms:
 - Weather: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0), with
   [ERA5](https://doi.org/10.24381/cds.adbb2d47) from Copernicus / ECMWF.
 - Address search: [Nominatim](https://operations.osmfoundation.org/policies/nominatim/).
+- Time zone outlines: [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder)
+  2026f, from OpenStreetMap, ODbL.
 - Coastline: [Natural Earth](https://www.naturalearthdata.com/), public domain.
 - Path table: [NASA](https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2027Aug02Tpath.html), Fred Espenak.
 

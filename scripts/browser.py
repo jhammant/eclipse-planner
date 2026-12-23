@@ -128,7 +128,28 @@ def check(page, browser, width, mode, output, requests, errors):
     search.fill('Test Square')
     search.press('Enter')
     page.locator('#report .whereami', has_text='Test Square').wait_for()
-    assert 'Total for 6 min 25 s' in report.inner_text()
+    page.locator('#report', has_text='Total for 6 min 25 s').wait_for()
+    # The address a search returns must not travel in the link.
+    assert 'lat=25.68720' in page.url and 'Test' not in page.url and '&at=' not in page.url, page.url
+    assert page.locator('#search-privacy').is_visible() and page.locator('#share-privacy').is_visible()
+    for spot, words in [
+        ('24.27&lng=32.867', ['On the edge of the path', 'NASA']),
+        ('35.88708&lng=-5.31547', ['10:45:', 'CEST']),
+        ('35.8715&lng=-5.3435', ['CEST', 'Clocks change at a border', '08:45']),
+        ('1.284&lng=103.851', ['covered at sunset, 19:16']),
+    ]:
+        page.evaluate("hash => { location.hash = hash }", 'lat=' + spot)
+        for word in words:
+            page.locator('#report', has_text=word).wait_for()
+        assert '19:37' not in report.inner_text() and 'Total for 1 min' not in report.inner_text()
+        page.wait_for_function("!document.querySelector('#report .spinner')")
+        if spot.startswith('1.284'):
+            page.screenshot(path=output / f'{width}-{mode}-sunset.png', full_page=True)
+            if width != 390:
+                page.locator('#report', has_text='Most covered at sunset').wait_for()
+        if spot.startswith('35.8715'):
+            page.screenshot(path=output / f'{width}-{mode}-border.png', full_page=True)
+        check_width()
     page.goto(SITE + '2026/')
     assert 'This eclipse is over' in page.locator('header').inner_text()
     page.screenshot(path=output / f'{width}-{mode}-2026.png')
