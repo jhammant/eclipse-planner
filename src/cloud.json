@@ -1,0 +1,166 @@
+{
+  "Cádiz": {
+    "clear": 27,
+    "years": 30
+  },
+  "Tarifa": {
+    "clear": 25,
+    "years": 30
+  },
+  "Algeciras": {
+    "clear": 25,
+    "years": 30
+  },
+  "Marbella": {
+    "clear": 28,
+    "years": 30
+  },
+  "Málaga": {
+    "clear": 27,
+    "years": 30
+  },
+  "Granada": {
+    "clear": 26,
+    "years": 30
+  },
+  "Seville": {
+    "clear": 29,
+    "years": 30
+  },
+  "Gibraltar": {
+    "clear": 25,
+    "years": 30
+  },
+  "Ceuta": {
+    "clear": 19,
+    "years": 30
+  },
+  "Tangier": {
+    "clear": 21,
+    "years": 30
+  },
+  "Tétouan": {
+    "clear": 21,
+    "years": 30
+  },
+  "Oran": {
+    "clear": 19,
+    "years": 30
+  },
+  "Algiers": {
+    "clear": 22,
+    "years": 30
+  },
+  "Constantine": {
+    "clear": 29,
+    "years": 30
+  },
+  "Tunis": {
+    "clear": 27,
+    "years": 30
+  },
+  "Sfax": {
+    "clear": 28,
+    "years": 30
+  },
+  "Sousse": {
+    "clear": 29,
+    "years": 30
+  },
+  "Tripoli": {
+    "clear": 30,
+    "years": 30
+  },
+  "Benghazi": {
+    "clear": 29,
+    "years": 30
+  },
+  "Cairo": {
+    "clear": 30,
+    "years": 30
+  },
+  "Luxor": {
+    "clear": 29,
+    "years": 30
+  },
+  "Aswan": {
+    "clear": 30,
+    "years": 30
+  },
+  "Jeddah": {
+    "clear": 21,
+    "years": 30
+  },
+  "Mecca": {
+    "clear": 19,
+    "years": 30
+  },
+  "Sana’a": {
+    "clear": 1,
+    "years": 30
+  },
+  "Belfast": {
+    "clear": 1,
+    "years": 30
+  },
+  "Birmingham": {
+    "clear": 2,
+    "years": 30
+  },
+  "Bristol": {
+    "clear": 3,
+    "years": 30
+  },
+  "Cardiff": {
+    "clear": 2,
+    "years": 30
+  },
+  "Edinburgh": {
+    "clear": 0,
+    "years": 30
+  },
+  "Glasgow": {
+    "clear": 2,
+    "years": 30
+  },
+  "Leeds": {
+    "clear": 1,
+    "years": 30
+  },
+  "Lerwick": {
+    "clear": 4,
+    "years": 30
+  },
+  "Liverpool": {
+    "clear": 2,
+    "years": 30
+  },
+  "London": {
+    "clear": 4,
+    "years": 30
+  },
+  "Manchester": {
+    "clear": 2,
+    "years": 30
+  },
+  "Newcastle": {
+    "clear": 3,
+    "years": 30
+  },
+  "Norwich": {
+    "clear": 2,
+    "years": 30
+  },
+  "Plymouth": {
+    "clear": 1,
+    "years": 30
+  },
+  "Southampton": {
+    "clear": 5,
+    "years": 30
+  },
+  "York": {
+    "clear": 2,
+    "years": 30
+  }
+}

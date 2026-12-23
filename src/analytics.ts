@@ -11,6 +11,9 @@
  * - **No cookies and no persistent identifier**, so there is nothing to consent to
  *   under PECR and no banner is needed — which is itself a better experience.
  *
+ * That is also why the shared hammantlabs.com/a.js loader is not used here: it sends
+ * the full page address, and on this site the part after # holds somebody's spot.
+ *
  * Disabled unless a key is configured at build time, so the site works identically
  * with no analytics at all.
  */
@@ -20,6 +23,7 @@ const HOST = (import.meta.env.VITE_POSTHOG_HOST as string | undefined) ?? 'https
 
 /** Events we are willing to record. A closed set, so nothing leaks by accident. */
 export type Event =
+  | '$pageview'
   | 'verdict_shown'
   | 'address_searched'
   | 'geolocation_used'
@@ -48,6 +52,9 @@ export function track(event: Event, props: Props = {}): void {
     event,
     properties: {
       ...props,
+      // Host and page only. Never location.href: its fragment is the visitor's spot.
+      $host: location.hostname,
+      $pathname: location.pathname,
       distinct_id: ensureSession(),
       $process_person_profile: false,
     },

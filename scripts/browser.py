@@ -1,0 +1,224 @@
+"""Headless checks against dist. Nothing external is contacted unless --live is given.
+
+--live checks the real map, terrain, building and address services instead, and
+still blocks every counter.
+"""
+import argparse
+from base64 import b64decode
+from pathlib import Path
+from urllib.parse import urlparse
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+SITE = 'https://planner.test/'
+
+
+def keep(errors, error):
+    # WebKit reports a request cut off by leaving the page this way. The app
+    # catches it; a real script error also shows the #fatal-error banner.
+    if 'due to access control checks' not in str(error):
+        errors.append(str(error))
+
+
+def open_page(browser, width, mode, output):
+    page = browser.new_page(viewport={'width': width, 'height': 900}, color_scheme=mode)
+    # RGB (128, 0, 0) is exactly sea level in Terrarium terrain tiles.
+    tile = b64decode(page.evaluate("""() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = 'rgb(128,0,0)';
+        ctx.fillRect(0, 0, 256, 256);
+        return canvas.toDataURL().split(',')[1];
+    }"""))
+    errors = []
+    requests = []
+    page.on('pageerror', lambda error: keep(errors, error))
+
+    def serve(route):
+        url = urlparse(route.request.url)
+        if url.hostname != 'planner.test':
+            requests.append((url.hostname, 0))
+            cors = {'Access-Control-Allow-Origin': '*'}
+            if url.scheme == 'blob':
+                route.continue_()
+            elif url.hostname == 's3.amazonaws.com' and width != 390:
+                route.fulfill(body=tile, content_type='image/png', headers=cors)
+            elif url.hostname == 'nominatim.openstreetmap.org':
+                assert 'countrycodes' not in url.query
+                route.fulfill(json=[{'display_name': 'Test Square', 'lat': '25.6872', 'lon': '32.6396'}], headers=cors)
+            elif url.hostname == 'overpass-api.de':
+                route.fulfill(json={'elements': []}, headers=cors)
+            else:
+                route.abort()
+            return
+        path = ROOT / 'dist' / url.path.lstrip('/')
+        if path.is_dir():
+            path /= 'index.html'
+        requests.append((path.name, path.stat().st_size))
+        route.fulfill(path=path)
+
+    page.route('**/*', serve)
+    page.add_init_script("""
+      window.shift = 0;
+      if (PerformanceObserver.supportedEntryTypes.includes('layout-shift')) {
+        new PerformanceObserver(list => {
+          for (const entry of list.getEntries()) if (!entry.hadRecentInput) window.shift += entry.value;
+        }).observe({type:'layout-shift', buffered:true});
+      } else window.shift = null;
+    """)
+    page.goto(SITE)
+
+    return lambda: check(page, browser, width, mode, output, requests, errors)
+
+
+def check(page, browser, width, mode, output, requests, errors):
+    size = sum(n for _, n in requests)
+    shift = page.evaluate('window.shift')
+    print(browser.browser_type.name, width, mode, size, 'bytes, CLS', shift, flush=True)
+    page.screenshot(path=output / f'{width}-{mode}.png')
+    page.screenshot(path=output / f'{width}-{mode}-full.png', full_page=True)
+    assert size < 1_000_000 and (shift is None or shift < 0.1)
+    assert not any('maplibre' in name or n == 0 for name, n in requests), requests
+    assert not errors, errors
+
+    def check_width():
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        overflow = page.evaluate("""[...document.querySelectorAll('th,td,button:not(.maplibregl-ctrl-compass),.panel')].filter(
+          el => el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el=>[el.className || el.innerText,el.clientWidth,el.scrollWidth])""")
+        assert not overflow, overflow
+        assert page.evaluate("""[...document.querySelectorAll('.maplibregl-ctrl-compass')].every(el => {
+          const rect = el.getBoundingClientRect();
+          return rect.left >= 0 && rect.right <= innerWidth;
+        })""")
+
+    check_width()
+    page.select_option('#sort', 'seconds')
+    assert page.locator('#route button').first.inner_text() == 'Luxor'
+    if not page.locator('option[value=clear]').is_disabled():
+        page.select_option('#sort', 'clear')
+        clear = page.locator('#route tbody tr').evaluate_all('rows => rows.map(r => Number(r.dataset.clear))')
+        assert clear == sorted(clear, reverse=True)
+    page.select_option('#sort', 'route')
+    assert page.locator('#route button').first.inner_text() == 'Cádiz'
+    search = page.locator('#place-search')
+    search.fill('Tarifa')
+    search.press('Enter')
+    page.wait_for_selector('#report strong')
+    report = page.locator('#report')
+    assert 'Total for 4 min 41 s' in report.inner_text() and '10:44:59' in report.inner_text()
+    page.wait_for_function("!document.querySelector('#report .spinner')")
+    assert page.locator('#report .contacts, #report p').first.is_visible()
+    assert any(name == 's3.amazonaws.com' for name, _ in requests)
+    if width == 390:
+        assert 'Too little terrain' in report.inner_text()
+    else:
+        page.get_by_text('No buildings mapped', exact=False).first.wait_for()
+        assert 'Totality starts' in report.inner_text()
+        assert 'Clear at maximum' in report.inner_text()
+    page.screenshot(path=output / f'{width}-spot.png', full_page=True)
+    check_width()
+    page.locator('[data-town=Tripoli]').click()
+    page.locator('#report', has_text='On the edge').wait_for()
+    assert page.evaluate("document.activeElement.id") == 'report-title'
+    search.fill('York')
+    search.press('Enter')
+    assert 'Partial' in report.inner_text() and 'glasses throughout' in report.inner_text()
+    search.fill('Test Square')
+    search.press('Enter')
+    page.locator('#report .whereami', has_text='Test Square').wait_for()
+    assert 'Total for 6 min 25 s' in report.inner_text()
+    page.goto(SITE + '2026/')
+    assert 'This eclipse is over' in page.locator('header').inner_text()
+    page.screenshot(path=output / f'{width}-{mode}-2026.png')
+    search.fill('London')
+    search.press('Enter')
+    assert '91.' in report.inner_text()
+    page.goto(SITE + '#lat=51.5074&lng=-0.1278')
+    page.wait_for_selector('#report strong')
+    assert '10:00' in report.inner_text() and '41.8%' in report.inner_text()
+    assert not errors, errors
+    assert page.locator('#fatal-error').count() == 0
+    page.close()
+
+
+def live(browser, width, output):
+    page = browser.new_page(viewport={'width': width, 'height': 900})
+    hosts, failed, errors = {}, [], []
+    page.on('pageerror', lambda error: keep(errors, error))
+    page.on('response', lambda r: hosts.setdefault(urlparse(r.url).hostname, set()).add(r.status))
+    page.on('requestfailed', lambda r: failed.append((urlparse(r.url).hostname, r.failure)))
+
+    def serve(route):
+        url = urlparse(route.request.url)
+        if url.hostname == 'planner.test':
+            path = ROOT / 'dist' / url.path.lstrip('/')
+            route.fulfill(path=path / 'index.html' if path.is_dir() else path)
+        elif 'posthog' in (url.hostname or '') or url.path == '/a.js':
+            route.abort()
+        else:
+            route.continue_()
+
+    page.route('**/*', serve)
+    page.goto(SITE)
+    search = page.locator('#place-search')
+    search.fill('Plaza de Santa María, Tarifa')
+    search.press('Enter')
+    note = page.locator('#report .note')
+    note.wait_for(timeout=30_000)
+    page.wait_for_function("!/Still checking/.test(document.querySelector('#report .note')?.textContent ?? 'Still checking')",
+                           timeout=60_000)
+    page.wait_for_timeout(6000)
+    report = page.locator('#report').inner_text()
+    print(browser.browser_type.name, width, 'live', {h: sorted(s) for h, s in hosts.items()}, 'failed:', failed, flush=True)
+    print(report, flush=True)
+    page.screenshot(path=output / f'{width}-live.png', full_page=True)
+    page.locator('.layout').screenshot(path=output / f'{width}-live-spot.png')
+    assert 'Total for 4 min' in report and '10:4' in report and 'CEST' in report
+    assert 200 in hosts['tiles.openfreemap.org'] and 200 in hosts['s3.amazonaws.com']
+    assert page.locator('#map canvas').count() == 1
+    assert not errors, errors
+    assert page.locator('#fatal-error').count() == 0
+    page.close()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--engine', choices=['chromium', 'webkit'], required=True)
+    parser.add_argument('--single-process', action='store_true')
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--share', action='store_true')
+    parser.add_argument('--live', action='store_true')
+    options = parser.parse_args()
+    options.output.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as pw:
+        args = ['--single-process', '--no-zygote', '--disable-gpu'] if options.single_process else []
+        if options.share:
+            browser = getattr(pw, options.engine).launch(headless=True, args=args)
+            page = browser.new_page(viewport={'width': 1200, 'height': 630})
+            page.goto((ROOT / 'og.html').as_uri())
+            built = (ROOT / 'dist/index.html').read_text()
+            figure = built[built.index('<figure class="path-map">'):built.index('</figure>')]
+            page.evaluate("html => document.querySelector('#map-slot').innerHTML = html", figure)
+            page.evaluate('document.fonts.ready')
+            page.screenshot(path=ROOT / 'public/eclipse-2027.png')
+            browser.close()
+        elif options.live:
+            browser = getattr(pw, options.engine).launch(headless=True, args=args)
+            for width in (390, 1440):
+                live(browser, width, options.output)
+            browser.close()
+        else:
+            # One browser and one nine-second wait for all sizes.
+            browser = getattr(pw, options.engine).launch(headless=True, args=args)
+            checks = [open_page(browser, width, mode, options.output) for width, mode in
+                      [(390, 'light'), (390, 'dark'), (320, 'dark'), (1440, 'light'), (1440, 'dark')]]
+            browser.contexts[0].pages[0].wait_for_timeout(9000)
+            for finish in checks:
+                finish()
+            browser.close()
+
+
+if __name__ == '__main__':
+    main()

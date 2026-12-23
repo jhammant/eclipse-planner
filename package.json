@@ -2,11 +2,13 @@
   "name": "eclipse-planner",
   "version": "1.0.0",
   "scripts": {
+    "test": "node --experimental-strip-types --test --test-concurrency=1 tests/*.test.mjs",
+    "weather": "node --experimental-strip-types scripts/weather.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "deploy": "bash scripts/deploy.sh"
+    "deploy": "bash scripts/deploy.sh && bash scripts/deploy-archive.sh"
   },
   "keywords": [],
   "author": "Jon Hammant <jon@hammant.io>",

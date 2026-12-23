@@ -3,226 +3,130 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Will I see the eclipse? — 12 August 2026</title>
+    <title>Will I see the eclipse? — 2 August 2027</title>
     <meta
       name="description"
-      content="Type your address to find out whether you'll actually see the 12 August 2026 partial solar eclipse — including whether hills and buildings get in the way. Watch a simulation of the view from your spot."
+      content="Where to see totality on Monday 2 August 2027, when to watch in the UK and how to check the view from your address."
     />
     <link rel="canonical" href="https://eclipse.hammantlabs.com/" />
 
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Will I see the eclipse?" />
-    <meta property="og:title" content="Will I see the eclipse? — 12 August 2026" />
+    <meta property="og:title" content="Will I see the eclipse? — 2 August 2027" />
     <meta
       property="og:description"
-      content="Type your address and see exactly what the eclipse will look like from there — accounting for the hills and buildings on your horizon."
+      content="Where to see totality on Monday 2 August 2027, when to watch in the UK and how to check the view from your address."
     />
     <meta property="og:url" content="https://eclipse.hammantlabs.com/" />
-    <meta property="og:image" content="https://eclipse.hammantlabs.com/og.png" />
+    <meta property="og:image" content="https://eclipse.hammantlabs.com/eclipse-2027.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Will I see the eclipse? — 12 August 2026" />
+    <meta name="twitter:title" content="Will I see the eclipse? — 2 August 2027" />
     <meta
       name="twitter:description"
-      content="Type your address and see exactly what the eclipse will look like from there."
+      content="Where to see totality on Monday 2 August 2027, when to watch in the UK and how to check the view from your address."
     />
-    <meta name="twitter:image" content="https://eclipse.hammantlabs.com/og.png" />
-    <meta name="theme-color" content="#0b0e16" />
+    <meta name="twitter:image" content="https://eclipse.hammantlabs.com/eclipse-2027.png" />
+    <meta name="theme-color" content="#123f38" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand">
-        <span class="glyph" aria-hidden="true"></span>
-        <div>
-          <h1>Will I see the eclipse?</h1>
-          <p>Partial solar eclipse &middot; Wednesday 12 August 2026 &middot; UK</p>
-        </div>
+    <header class="masthead">
+      <div>
+        <p>Monday 2 August 2027</p>
+        <h1>Will I see the eclipse?</h1>
       </div>
-      <div class="safety" role="note">
-        <strong>Never look at the Sun</strong> — not even when it's nearly all covered, and never
-        through sunglasses, a phone camera or binoculars. Binoculars or a telescope will burn your
-        eye in seconds. Eclipse glasses must be marked <strong>ISO&nbsp;12312-2</strong>.
-        <details>
-          <summary>No eclipse glasses? Watch it safely like this</summary>
-          Make a pinhole in a piece of card with a pin. Stand with your back to the Sun, hold the
-          card up so the sunbeam passes through it, and catch the beam on a second piece of white
-          card about 40&nbsp;cm behind — you'll see the crescent. A kitchen colander works even
-          better, casting dozens of crescents. The Sun is very low on Wednesday, so aim the beam at
-          a card or a wall, <em>not</em> at the ground, where the image smears out and vanishes.
-        </details>
-      </div>
+      <img src="/phases.svg" width="420" height="112" alt="" />
     </header>
-
-    <!-- Live status. On the day this is what makes the page worth reopening. -->
-    <div class="status" id="status" hidden>
-      <strong id="status-headline"></strong>
-      <span id="status-detail"></span>
-    </div>
-
-    <!-- Address entry is the front door: most people arrive wanting to type where they live. -->
-    <section class="finder">
-      <form class="search" id="search-form" role="search" autocomplete="off">
-        <label class="sr-only" for="place-search">Your address, postcode or place</label>
-        <input
-          id="place-search"
-          type="search"
-          placeholder="Enter your address or postcode…"
-          enterkeyhint="search"
-        />
-        <button type="submit" id="search-go">Check</button>
-        <ul id="search-results" class="search-results" hidden role="listbox"></ul>
-      </form>
-      <div class="finder-actions">
-        <button type="button" id="use-location" class="ghost">Use my location</button>
-        <button type="button" id="find-best" class="ghost">Where can I see it?</button>
-      </div>
-      <p class="finder-hint" id="finder-hint">Showing an example spot (Alexandra Palace, London) — enter your address above, or scroll down and tap the map.</p>
-    </section>
-
-    <main class="layout">
-      <section class="panel report-panel">
-        <div class="panel-head">
-          <h2>What happens there</h2>
-          <button type="button" id="share" class="ghost">Copy link</button>
+    <nav aria-label="Planner">
+      <a href="#path">Totality</a>
+      <a href="#uk">UK times</a>
+      <a href="#travel">Travel</a>
+      <a href="#safety">Eye safety</a>
+    </nav>
+    <main>
+      <!-- spot -->
+      <section id="path">
+        <h2>Where will it go dark?</h2>
+        <div class="path-intro">
+          <!-- map -->
+          <div>
+            <p>You have to be inside the band. Tarifa gets nearly five minutes of totality and Luxor gets over six.</p>
+            <p><strong>99% is not dark.</strong> Granada, Seville, Tunis, Cairo and Aswan all miss totality. You’ll need eclipse glasses there from start to finish.</p>
+            <p class="notice">The Foreign Office advises against all travel to Yemen and most of Libya, and against all but essential travel to Saudi Arabia. Parts of other countries carry warnings too. <a href="#travel">Read them</a> before you book.</p>
+          </div>
         </div>
-        <div id="report" class="report">
-          <p class="placeholder">Enter an address to see the local circumstances.</p>
+        <div class="table-head">
+          <label>Sort by
+            <select id="sort">
+              <option value="route">Along the path</option>
+              <option value="seconds">Longest totality</option>
+              <option value="clear" disabled>Clearest skies</option>
+            </select>
+          </label>
+          <span>Local clocks · Sun height at maximum</span>
         </div>
+        <table class="timetable" id="route">
+          <caption class="sr-only">Town centres in and near the path of totality</caption>
+          <thead><tr><th>Place</th><th>View</th><th>Local time</th><th>Sun</th><th>Clear sky</th></tr></thead>
+          <tbody><!-- route --></tbody>
+        </table>
+        <p class="caption">Times show the start of totality, or the deepest point of a partial eclipse. Lengths are good to a few seconds. All figures are for town centres at sea level. Select a town to check a particular spot.</p>
+        <p class="caption">Morocco went back to GMT for good in September 2026, so its clocks are two hours behind Spain’s that day. A phone that hasn’t been updated may be an hour out there.</p>
+        <p class="caption">Tripoli is marked “Edge” because NASA’s table puts the city centre about 2 km outside the path, while our sums put it just inside. Don’t rely on seeing totality from there.</p>
+        <p class="caption">At maximum the Sun is about 82° up in Luxor and 38° in southern Spain, so hills rarely get in the way. A tall building close by still can.</p>
+        <details open>
+          <summary>What counts as clear sky?</summary>
+          <p>We count the years from 1996 to 2025 with less than 30% cloud on 2 August, at the full hour nearest to maximum. “25 of 30” means 25 clear years out of 30. This is what happened before, not a forecast.</p>
+          <p>The weather record is a coarse grid. An east wind can bring low cloud to the Strait of Gibraltar that it misses, so treat Tarifa, Algeciras, Gibraltar, Ceuta and Tangier with care.</p>
+          <p><!-- weather -->Source: <a href="https://open-meteo.com/en/docs/historical-weather-api">Open-Meteo historical weather</a>, using <a href="https://doi.org/10.24381/cds.adbb2d47">ERA5 from Copernicus / ECMWF</a>.</p>
+        </details>
+        <p>The path crosses <!-- countries -->.
+          <a href="https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2027Aug02Tpath.html">NASA’s path table</a> gives times in UT. Read 23 December 2026.</p>
       </section>
-
-      <section class="panel map-panel">
-        <div class="panel-head"><h2>Pick a spot</h2></div>
-        <div id="map"></div>
-
-        <!-- Hidden until a scan has run: an unexplained key is worse than none. -->
-        <div class="legend" id="shade-legend" hidden>
-          <span class="key"><i class="sw good"></i>You'd see it</span>
-          <span class="key"><i class="sw warn"></i>Only just</span>
-          <span class="key"><i class="sw bad"></i>Hills in the way</span>
-          <span class="legend-note">Hills only — buildings and trees aren't in this map. Tap a
-            square to check that spot properly.</span>
-        </div>
-        <p class="hint">Click anywhere to test it. The marker is draggable.</p>
+      <!-- safety -->
+      <section id="uk">
+        <h2>Monday morning in the UK</h2>
+        <p>Partial everywhere. Keep your ISO 12312-2 eclipse glasses on whenever you look at the Sun. All times are in British Summer Time (BST).</p>
+        <table class="timetable">
+          <caption class="sr-only">UK eclipse times in BST and maximum share of the Sun covered</caption>
+          <thead><tr><th>Town</th><th>Start</th><th>Most</th><th>End</th><th>Covered</th><th>Clear sky</th></tr></thead>
+          <tbody><!-- uk --></tbody>
+        </table>
       </section>
-
-      <section class="panel sky-panel">
-        <div class="panel-head">
-          <h2>The view from there</h2>
-          <div class="sky-controls">
-            <button type="button" id="play" class="primary">▶ Play</button>
-            <button type="button" id="record" class="ghost" title="Download a video clip of this view">Save video</button>
-            <label class="zoomctl">
-              Zoom
-              <input id="zoom" type="range" min="2" max="60" step="1" value="36" />
-            </label>
-          </div>
-        </div>
-        <canvas id="sky"></canvas>
-        <div class="scrubber">
-          <input id="time" type="range" min="0" max="120" step="1" value="60" aria-label="Time through the eclipse" />
-          <output id="time-label">—</output>
-        </div>
-
-        <!-- Trees aren't in any open dataset, and at this Sun altitude they usually
-             decide the outcome. So let people describe what's actually in front. -->
-        <div class="nearfield">
-          <div class="nf-head">
-            <strong>What's in front of you?</strong>
-            <span class="nf-note">Trees and fences aren't in the map data — add them here.</span>
-          </div>
-          <div class="nf-presets" id="nf-presets">
-            <button type="button" data-h="0"  data-d="0">Nothing — open view</button>
-            <button type="button" data-h="2"  data-d="8">Fence or hedge</button>
-            <button type="button" data-h="8"  data-d="25">Houses opposite</button>
-            <button type="button" data-h="15" data-d="40">Mature trees</button>
-            <button type="button" data-h="20" data-d="15">Big tree, close</button>
-          </div>
-          <div class="nf-sliders">
-            <label>
-              Height <output id="nf-h-out">0 m</output>
-              <input id="nf-height" type="range" min="0" max="30" step="0.5" value="0" />
-            </label>
-            <label>
-              Distance <output id="nf-d-out">0 m</output>
-              <input id="nf-distance" type="range" min="3" max="200" step="1" value="20" />
-            </label>
-          </div>
-        </div>
-        <p class="hint" id="sky-hint">
-          Real skyline from 30&nbsp;m elevation data plus OpenStreetMap building heights.
-          Trees aren't mapped anywhere, so add what's actually in front of you above —
-          at this Sun altitude it usually decides the answer.
-        </p>
+      <section id="travel">
+        <h2>Before you book</h2>
+        <p>Check the <a href="https://www.gov.uk/guidance/foreign-travel-checklist">Foreign Office travel checklist</a> and the advice for every country you’ll cross. Travelling against advice could invalidate your insurance. All travel sources here were read on 23 December 2026. Advice can change. Check again before paying and before leaving.</p>
+        <ul>
+          <li><a href="https://www.gov.uk/foreign-travel-advice/yemen">Yemen</a> — avoid all travel, including to Socotra.</li>
+          <li><a href="https://www.gov.uk/foreign-travel-advice/libya">Libya</a> — avoid all travel except in designated areas including Tripoli, Benghazi and Misrata, where only essential journeys are advised.</li>
+          <li><a href="https://www.gov.uk/foreign-travel-advice/saudi-arabia">Saudi Arabia</a> — avoid all travel within 10 km of Yemen. Essential journeys only elsewhere.</li>
+          <li><a href="https://www.gov.uk/foreign-travel-advice/algeria">Algeria</a> — stay at least 30 km from the borders with Mauritania, Mali, Niger and Libya. Within 30 km of Tunisia, avoid all travel in Illizi, Ouargla and the Chaambi mountains, and make essential journeys only elsewhere.</li>
+          <li><a href="https://www.gov.uk/foreign-travel-advice/tunisia">Tunisia</a> — avoid Chaambi National Park, military zones, Ben Guerdane and parts of the Libyan border. Essential journeys only in other areas near Libya and Algeria, including Kasserine. Check the map for boundaries and exceptions.</li>
+          <li><a href="https://www.gov.uk/foreign-travel-advice/egypt">Egypt</a> — avoid North Sinai and the 20 km strip along Libya, except El Salloum (essential journeys only). Much of the Western Desert is for essential travel only. Luxor is exempt. Check restrictions in Sinai, east of the Suez Canal and near Sudan too.</li>
+          <li>Check entry rules and local advice for <a href="https://www.gov.uk/foreign-travel-advice/spain">Spain</a>, <a href="https://www.gov.uk/foreign-travel-advice/gibraltar">Gibraltar</a> and <a href="https://www.gov.uk/foreign-travel-advice/morocco">Morocco</a>.</li>
+        </ul>
+        <h3>What to do when</h3>
+        <ol>
+          <li><strong>Now: your passport.</strong> The government says <a href="https://www.gov.uk/renew-adult-passport">not to book until you have a valid one</a>.
+            <a href="https://www.gov.uk/foreign-travel-advice/spain/entry-requirements">Spain</a> wants it issued less than 10 years before you arrive and valid for 3 months after you leave the Schengen area.
+            <a href="https://www.gov.uk/foreign-travel-advice/morocco/entry-requirements">Morocco</a> wants 3 months from the day you arrive, and <a href="https://www.gov.uk/foreign-travel-advice/egypt/entry-requirements">Egypt</a> 6 months.</li>
+          <li><strong>When you book: a place well inside the band, then insurance.</strong> A few kilometres decide between dark and not dark near the edge. The government says to <a href="https://www.gov.uk/guidance/foreign-travel-insurance">buy insurance as soon as you can after booking</a>.</li>
+          <li><strong>From May: a visa for Egypt.</strong> British visitors normally need one. An online visa is <a href="https://www.gov.uk/foreign-travel-advice/egypt/entry-requirements">valid for up to 3 months</a>, so one bought too early can run out before August.</li>
+          <li><strong>By July: glasses and health cover.</strong> Buy <a href="#safety">safe eclipse glasses</a> and check them for damage. For state healthcare in Spain you need a <a href="https://www.gov.uk/foreign-travel-advice/spain/health">GHIC or EHIC card</a> as well as insurance.</li>
+          <li><strong>The last week of July: the forecast.</strong> Check your spot here from 27 July. We show the hourly cloud forecast from six days before.</li>
+          <li><strong>The journey: extra time at the border.</strong> Spain now takes <a href="https://www.gov.uk/foreign-travel-advice/spain/entry-requirements">fingerprints and a photo</a> from many visitors, and queues can be longer than usual.</li>
+          <li><strong>Monday 2 August: be in place early.</strong> The Moon first touches the Sun at 09:40 in Tarifa and at 11:40 in Luxor, local time.</li>
+        </ol>
+        <p>All of these pages were read on 23 December 2026.</p>
       </section>
-
-
+      <p><a href="/2026/">Replay the eclipse of August 2026</a></p>
     </main>
-
-    <section class="explain">
-      <div class="explain-col">
-        <h2>It won't go dark</h2>
-        <p>
-          This is a <em>partial</em> eclipse everywhere in the UK — the Moon never covers the Sun
-          completely. Even at 90-odd per cent you get no stars, no corona and no sudden night. What
-          you get is stranger and easier to miss: the light goes flat and slightly metallic, colours
-          dull, shadows sharpen, and it feels like a thunderstorm is coming that never arrives.
-          Sunset is only about twenty minutes after the eclipse ends, so the sky will be warming
-          towards gold at the same time.
-        </p>
-        <p>
-          If you look up expecting darkness you will think nothing happened. Look through eclipse
-          glasses and you will see a crescent Sun — that's the show.
-        </p>
-      </div>
-
-      <div class="explain-col">
-        <h2>Photographing it</h2>
-        <p>
-          Pointing a phone straight at the Sun without a filter will not blind you, but it can
-          damage the camera sensor, and the picture will be a white blob regardless. Hold a spare
-          pair of eclipse glasses over the lens and tap to focus — that gives you the crescent.
-          <strong>Never</strong> look through an optical viewfinder, binoculars or a telescope
-          aimed at the Sun: those concentrate the light and will injure your eye in seconds.
-        </p>
-        <p>
-          The easier photograph is the ground. Find dappled shade under a leafy tree — every gap
-          between the leaves acts as a pinhole and projects dozens of tiny crescents onto the
-          pavement.
-        </p>
-      </div>
-
-      <div class="explain-col">
-        <h2>If it's cloudy</h2>
-        <p>
-          Thin high cloud is fine — often better, since it dims the glare. Thick low cloud is not,
-          and there is no fix except moving, which is why this tool shows the forecast next to the
-          verdict.
-        </p>
-        <p>
-          If you're clouded out, the
-          <a href="https://www.timeanddate.com/live/" rel="noopener">Time and Date live stream</a>
-          carries the total eclipse from Spain and Iceland, where the Sun disappears completely.
-          The next one visible from the UK is 2 August 2027 — about 42% covered, and far higher in
-          the sky than this one.
-        </p>
-      </div>
-    </section>
-
-    <footer class="foot">
-      <p>
-        Built with <a href="https://github.com/cosinekitty/astronomy">astronomy-engine</a>,
-        <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a>,
-        <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> and
-        <a href="https://open-meteo.com/">Open-Meteo</a>.
-        No tracking, no accounts, runs entirely in your browser.
-      </p>
-    </footer>
-
+    <!-- footer -->
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
