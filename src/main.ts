@@ -23,7 +23,6 @@ import {
   coverage,
   duration,
   observerAt,
-  NOT_QUITE,
   peakTime,
   timeline,
   type Circumstances,
@@ -719,7 +718,7 @@ function renderCurrentFrame() {
     : frame.sun.altitude;
 
   timeLabel.value =
-    `${formatTime(frame.time)}  ·  ${coverage(state.circ?.edge ? Math.min(frame.obscuration, NOT_QUITE) : frame.obscuration)} covered` +
+    `${formatTime(frame.time)}  ·  ${coverage(frame.obscuration)} covered` +
     (cl <= 0 ? '  ·  hidden' : '');
 }
 
@@ -1059,7 +1058,8 @@ findBtn.addEventListener('click', async () => {
     paintShadeGrid(result.grid, result.bounds);
     map?.fitBounds(result.bounds, { padding: 24, duration: 900 });
 
-    const openPct = Math.round(result.openFraction * 100);
+    // A share of the ground, not of the Sun. "100%" here would read like full cover.
+    const open = result.openFraction === 1 ? 'All' : `${Math.floor(result.openFraction * 100)}%`;
     if (!result.best || result.best.clearance <= 0) {
       setHint(
         'Nowhere within 4 km has the Sun clear of the hills at maximum. You would need to travel ' +
@@ -1067,7 +1067,7 @@ findBtn.addEventListener('click', async () => {
       );
     } else {
       setHint(
-        `${openPct}% of the 8 km around you has the Sun above the skyline at maximum — the best ` +
+        `${open} of the 8 km around you has the Sun above the skyline at maximum — the best ` +
           `spot clears it by ${result.best.clearance.toFixed(1)}° at ${result.best.elevation.toFixed(0)} m. ` +
           'Tap a green square to check that spot properly.',
       );

@@ -5,7 +5,7 @@
  * keep open — "starts in 3h 12m" and then "happening now, 43% covered, look east".
  */
 
-import { compassPoint, formatTime as clock, peakTime, type Circumstances, type Frame } from './eclipse.ts';
+import { compassPoint, formatTime as clock, peakTime, roughCoverage, type Circumstances, type Frame } from './eclipse.ts';
 
 export type Phase = 'before' | 'during' | 'after';
 
@@ -77,10 +77,9 @@ export function statusAt(now: Date, circ: Circumstances, frames: Frame[], zone: 
         nearest = f;
       }
     }
-    const pct = Math.round((nearest?.obscuration ?? 0) * 100);
     // The nearest simulation frame can be tens of seconds away from now.
     // Never display a live signal to remove glasses.
-    const covered = pct === 100 ? 'over 99%' : `${pct}%`;
+    const covered = roughCoverage(nearest?.obscuration ?? 0);
     const dir = nearest ? `${compassPoint(nearest.sun.azimuth)}` : '';
     const finish = circ.sunset ? 'The Sun sets' : 'It finishes';
     const past = t > circ.peak.time.getTime();

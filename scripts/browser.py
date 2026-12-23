@@ -150,6 +150,15 @@ def check(page, browser, width, mode, output, requests, errors):
         if spot.startswith('35.8715'):
             page.screenshot(path=output / f'{width}-{mode}-border.png', full_page=True)
         check_width()
+    if width != 390:
+        # Outside NASA's limit, with the maximum hidden: never full cover.
+        page.evaluate("location.hash = 'lat=34.373&lng=3.812'")
+        page.locator('#report', has_text='Totality may start').wait_for()
+        for slider, metres in [('#nf-height', '5'), ('#nf-distance', '3')]:
+            page.locator(slider).fill(metres)
+        page.locator('#report', has_text='up to >99.9% covered').wait_for()
+        assert '100' not in report.inner_text() and '>99.9%' in page.locator('#time-label').inner_text()
+        page.screenshot(path=output / f'{width}-{mode}-edge.png', full_page=True)
     page.goto(SITE + '2026/')
     assert 'This eclipse is over' in page.locator('header').inner_text()
     page.screenshot(path=output / f'{width}-{mode}-2026.png')

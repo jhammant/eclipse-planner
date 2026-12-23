@@ -109,6 +109,40 @@ function paintSky(
   ctx.fillRect(0, 0, width, height);
 }
 
+/** Thinnest rim of Sun still seen as one, in pixels. */
+const RIM = 1;
+
+/**
+ * Where to draw the Moon beside a Sun at `cx, cy`.
+ *
+ * Azimuth degrees are not sky degrees: a horizontal offset of dAz subtends
+ * dAz*cos(altitude) on the sky. Placing the Moon at its raw azimuth overstates
+ * the separation by 5.3% at first contact from London, which shows the Moon still
+ * clear of the Sun in the loupe while the readout already says "1.9% covered".
+ *
+ * Unless the frame says the Sun is fully covered, a rim of it stays in sight. Drawn to
+ * scale, the last 0.01% is far thinner than a pixel, and the picture and the saved
+ * video would show totality to somebody we've told may miss it.
+ */
+function moonCentre(
+  { sun, moon, obscuration }: Frame,
+  cx: number,
+  cy: number,
+  pxPerDeg: number,
+  sunRadius: number,
+  moonRadius: number,
+): [number, number] {
+  // Wrapped, so a view straddling due north cannot fling the Moon away.
+  const dAz = ((((moon.azimuth - sun.azimuth + 180) % 360) + 360) % 360) - 180;
+  const dx = dAz * Math.cos((sun.altitude * Math.PI) / 180) * pxPerDeg;
+  const dy = (sun.altitude - moon.altitude) * pxPerDeg;
+
+  const apart = Math.hypot(dx, dy);
+  const least = moonRadius - sunRadius + RIM;
+  if (obscuration >= 1 || apart >= least) return [cx + dx, cy + dy];
+  return apart ? [cx + (dx * least) / apart, cy + (dy * least) / apart] : [cx + least, cy];
+}
+
 function paintSun(ctx: CanvasRenderingContext2D, proj: Projection, frame: Frame) {
   const { sun, moon } = frame;
   const cx = proj.toX(sun.azimuth);
@@ -134,19 +168,8 @@ function paintSun(ctx: CanvasRenderingContext2D, proj: Projection, frame: Frame)
   ctx.fill();
 
   // Lunar disc — silhouetted, so it takes the sky colour behind it.
-  // Azimuth degrees are not sky degrees: a horizontal offset of dAz subtends
-  // dAz*cos(altitude) on the sky. Placing the Moon at its raw azimuth overstates
-  // the separation by 5.3% at first contact from London, which is invisible at the
-  // default zoom but several pixels once the user zooms into the crescent. The Sun
-  // stays at its own azimuth so the compass grid is untouched.
-  let dAzMain = moon.azimuth - sun.azimuth;
-  while (dAzMain > 180) dAzMain -= 360;
-  while (dAzMain < -180) dAzMain += 360;
-  const cosAltMain = Math.cos((sun.altitude * Math.PI) / 180);
-
-  const mx = cx + dAzMain * cosAltMain * proj.pxPerDeg;
-  const my = cy - (moon.altitude - sun.altitude) * proj.pxPerDeg;
   const mr = Math.max(1.5, moon.angularRadius * proj.pxPerDeg);
+  const [mx, my] = moonCentre(frame, cx, cy, proj.pxPerDeg, r, mr);
   ctx.fillStyle = rgb(MOON_DARK, Math.max(0.5, dim));
   ctx.beginPath();
   ctx.arc(mx, my, mr, 0, Math.PI * 2);
@@ -380,12 +403,6 @@ function paintMagnifier(
   // in. The Moon simply clips at the rim, exactly as it would in a real loupe.
   const scale = (radius - 10) / (Math.max(0.05, sun.angularRadius) * 1.5);
 
-  // Same azimuth wrap as the main projection, so a view straddling due north
-  // cannot fling the Moon out of the inset.
-  let dAz = moon.azimuth - sun.azimuth;
-  while (dAz > 180) dAz -= 360;
-  while (dAz < -180) dAz += 360;
-
   const hidden = profile ? sun.altitude <= horizonAt(profile, sun.azimuth) : false;
   const dim = brightness(frame.obscuration);
   const warmth = sunsetness(sun.altitude);
@@ -446,14 +463,11 @@ function paintMagnifier(
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.fill();
 
-  // See paintSun: dAz must be scaled by cos(altitude) to become a sky angle.
-  // At 8x magnification the uncorrected version showed the Moon still clear of
-  // the Sun while the readout underneath already said "1.9% covered".
-  const mx = cx + dAz * Math.cos((sun.altitude * Math.PI) / 180) * scale;
-  const my = cy - (moon.altitude - sun.altitude) * scale;
+  const mr = moon.angularRadius * scale;
+  const [mx, my] = moonCentre(frame, cx, cy, scale, r, mr);
   ctx.fillStyle = rgb(MOON_DARK, Math.max(0.5, dim));
   ctx.beginPath();
-  ctx.arc(mx, my, moon.angularRadius * scale, 0, Math.PI * 2);
+  ctx.arc(mx, my, mr, 0, Math.PI * 2);
   ctx.fill();
 
   // Below the skyline the inset still earns its place: it answers "what shape is

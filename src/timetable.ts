@@ -1,4 +1,4 @@
-import { circumstances, coverage, duration, formatTime, observerAt, peakTime } from './eclipse.ts';
+import { circumstances, coverage, duration, formatTime, observerAt, peakTime, roughCoverage } from './eclipse.ts';
 import { pathMap } from './pathmap.ts';
 import { route, uk, type Place } from './places.ts';
 import cloud from './cloud.json' with { type: 'json' };
@@ -17,7 +17,7 @@ function row(p: Place, samples: Samples) {
     return `<tr><th scope="row">${name}</th>
       <td>${formatTime(c.partialBegin!.time, p.zone)}</td>
       <td>${peak}</td><td>${formatTime(c.partialEnd!.time, p.zone)}</td>
-      <td>${Math.round(c.peakObscuration * 100)}%</td><td>${clear}</td></tr>`;
+      <td>${roughCoverage(c.peakObscuration)}</td><td>${clear}</td></tr>`;
   }
   const view = c.edge ? 'Edge <small>may miss totality</small>'
     : c.totalBegin ? `Total <small>${duration(c.totalSeconds)}</small>`

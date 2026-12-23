@@ -22,7 +22,9 @@ An old link to the homepage with a fragment such as
 - “Edge” means a spot where our sums give totality but NASA's limits put it outside,
   or less than 3 km inside. Every pin is checked against
   [NASA's table](https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2027Aug02Tpath.html),
-  which stops about 3 km short of our southern limit. Tripoli is one.
+  which stops about 3 km short of our southern limit. Tripoli is one. No text there says
+  100%, and the picture and the saved video keep a thin rim of Sun. `src/eclipse.ts` caps
+  every figure before it leaves the file.
 - If the Sun rises or sets during the eclipse, times and shares cover only what can be
   seen. In Singapore the figure is for sunset, not for the maximum 21 minutes later.
 - The map is drawn at build time from NASA's table and Natural Earth's coastline.

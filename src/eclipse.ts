@@ -56,7 +56,10 @@ export interface Frame {
   moon: BodyView;
   /** Angular distance between the two disc centres, degrees. */
   separation: number;
-  /** Fraction of the Sun's *area* hidden, 0–1. */
+  /**
+   * Fraction of the Sun's *area* hidden, 0–1. In every frame that leaves this file it is
+   * 1 only where totality is promised, so nothing downstream has to remember the cap.
+   */
   obscuration: number;
 }
 
@@ -74,7 +77,7 @@ export interface Circumstances {
   sunset: boolean;
   /** The true maximum is below the horizon, so `peak` is the best moment left. */
   peakAt: 'sunrise' | 'sunset' | null;
-  /** Peak obscuration as a fraction of the Sun's area, 0–1. */
+  /** Peak obscuration as a fraction of the Sun's area, 0–1. Capped like a frame's. */
   peakObscuration: number;
   partialBegin: Frame | null;
   totalBegin: Frame | null;
@@ -113,8 +116,8 @@ function overlapFraction(r1: number, r2: number, d: number): number {
   return (a1 + a2 - a3) / (Math.PI * r1 * r1);
 }
 
-/** Full sun/moon geometry as seen from `observer` at `time`. */
-export function frameAt(time: Date, observer: Astronomy.Observer): Frame {
+/** Full sun/moon geometry as seen from `observer` at `time`, before the cap. Not for use outside this file. */
+function frameAt(time: Date, observer: Astronomy.Observer): Frame {
   const sunEq = Astronomy.Equator(Astronomy.Body.Sun, time, observer, true, true);
   const moonEq = Astronomy.Equator(Astronomy.Body.Moon, time, observer, true, true);
 
@@ -164,25 +167,36 @@ export function circumstances(observer: Astronomy.Observer, event = current): Ci
   // Use the same lunar limb as the contact calculation. A very deep
   // partial must never be labelled total by rounding a disc overlap.
   const covered = peak === deepest ? ev.obscuration : peak.obscuration;
+  const cap = capFor({ totalSeconds, edge });
+  const shown = (frame: Frame | null) => frame && cap(frame);
 
   return {
-    totalBegin,
-    totalEnd,
+    totalBegin: shown(totalBegin),
+    totalEnd: shown(totalEnd),
     totalSeconds,
     kind: totalSeconds || ev.kind !== 'total' ? String(ev.kind) : 'partial',
     edge,
     sunrise: partialBegin !== first,
     sunset: partialEnd !== last,
     peakAt: peak === deepest ? null : +peak.time < +deepest.time ? 'sunset' : 'sunrise',
-    peakObscuration: edge ? Math.min(covered, NOT_QUITE) : covered,
-    partialBegin,
-    peak,
-    partialEnd,
+    peakObscuration: cap({ ...peak, obscuration: covered }).obscuration,
+    partialBegin: shown(partialBegin),
+    peak: cap(peak),
+    partialEnd: shown(partialEnd),
   };
 }
 
-/** Shows as ">99.9%". At the edge of the path, never write 100%. */
-export const NOT_QUITE = 0.9999;
+/** Shows as ">99.9%", and the picture keeps a bright rim. */
+const NOT_QUITE = 0.9999;
+
+/**
+ * The one place that decides whether a spot may be told "100%". Only where totality is
+ * promised: not at the edge, and not where our own contact times give no totality.
+ */
+function capFor({ totalSeconds, edge }: Pick<Circumstances, 'totalSeconds' | 'edge'>): (frame: Frame) => Frame {
+  const most = totalSeconds > 0 && !edge ? 1 : NOT_QUITE;
+  return frame => (frame.obscuration > most ? { ...frame, obscuration: most } : frame);
+}
 
 /** Some of the disc is above a flat horizon, the way sunrise and sunset are defined. */
 function isUp({ sun }: Frame): boolean {
@@ -259,9 +273,10 @@ function onEdge(event: Eclipse, observer: Astronomy.Observer, totalSeconds: numb
 export function timeline(c: Circumstances, observer: Astronomy.Observer, steps = 120): Frame[] {
   const start = (c.partialBegin ?? c.peak).time.getTime();
   const end = (c.partialEnd ?? c.peak).time.getTime();
+  const cap = capFor(c);
   const frames: Frame[] = [];
   for (let i = 0; i <= steps; i++) {
-    frames.push(frameAt(new Date(start + ((end - start) * i) / steps), observer));
+    frames.push(cap(frameAt(new Date(start + ((end - start) * i) / steps), observer)));
   }
   return frames;
 }
@@ -306,4 +321,10 @@ export function duration(seconds: number): string {
 
 export function coverage(fraction: number): string {
   return fraction > 0.999 && fraction < 1 ? '>99.9%' : (fraction * 100).toFixed(1) + '%';
+}
+
+/** Whole number, for tables and the live line. Rounding never turns it into 100%. */
+export function roughCoverage(fraction: number): string {
+  const pct = Math.round(fraction * 100);
+  return pct === 100 ? 'over 99%' : `${pct}%`;
 }
