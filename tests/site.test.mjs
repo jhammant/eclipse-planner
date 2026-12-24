@@ -193,7 +193,7 @@ for (const id of FACES) {
       assert.doesNotMatch(said, /look up(?! (your|a) )|you can look|look (to the|east|west|north|south)|good to a few seconds|(take|come) off (at|when the (little|clock))|put the colander down/i, p.path);
       // Taking glasses off is spoken of in the rule itself, and where something is said to be no guide to it.
       for (const [sentence] of said.matchAll(/[^.]*\b(?:glasses|they)\b[^.]*\boff\b[^.]*\./g)) {
-        assert.match(sentence, /Only take them off during totality itself, when the Moon covers the Sun’s bright face completely|When to take your glasses off|never use (a time from this page|it or its clock)/i, `${p.path}: ${sentence}`);
+        assert.match(sentence, /Only inside the path of totality, and only while the Moon covers the Sun’s bright face completely, may they come off|When to take your glasses off|never use (a time from this page|it or its clock)/i, `${p.path}: ${sentence}`);
       }
     }
   });

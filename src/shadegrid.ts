@@ -84,7 +84,7 @@ export interface ShadeScanResult {
   best: { lat: number; lng: number; clearance: number; elevation: number } | null;
   /** Share of the checked area with the Sun clear of the skyline, 0-1. */
   openFraction: number;
-  /** Share of the area we had height data for. Exactly 1 only when every square was checked: the rest is unknown, not hidden. */
+  /** Share of the squares whose whole skyline was read. Exactly 1 only when that holds for every square: the rest is unknown, not hidden. */
   checkedFraction: number;
 }
 
@@ -160,6 +160,7 @@ export async function scanVisibility(
   const features: ShadeCell[] = [];
   let best: ShadeScanResult['best'] = null;
   let open = 0;
+  let whole = 0;
 
   for (let j = 0; j < rows.length; j++) {
     for (const p of rows[j]) {
@@ -186,6 +187,7 @@ export async function scanVisibility(
       }
       if (!Number.isFinite(cl)) continue;
 
+      if (profile.coverage === 1) whole++;
       if (cl > 0) open++;
       if (!best || cl > best.clearance) {
         best = { lat: p.lat, lng: p.lng, clearance: cl, elevation: profile.groundElevation };
@@ -225,7 +227,7 @@ export async function scanVisibility(
     ],
     best,
     openFraction: features.length ? open / features.length : 0,
-    checkedFraction: features.length / (rows.length * rows[0].length),
+    checkedFraction: whole / (rows.length * rows[0].length),
   };
 }
 

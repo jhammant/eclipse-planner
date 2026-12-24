@@ -343,6 +343,17 @@ test('one missing height tile is enough to say neither "all" nor "nowhere"', asy
   assert.match(page.hint(), /^All of the 8 km around you has the Sun/);
 });
 
+test('a square with a gap in its skyline is not a checked square', async () => {
+  // This tile lies at the end of a few rays only, so every square keeps 95% of its skyline and some are not whole.
+  // Out at sea, far from every spot above: no tile is left over from them.
+  services['s3.amazonaws.com'] = url => new Response('tile', { status: String(url).includes('12/1956/1608.png') ? 404 : 200 });
+  page.open('#lat=36.005&lng=-8.2117');
+  await page.until(() => /check the hills|No buildings/.test(page.report()), 'a report');
+  await page.findBest();
+  assert.match(page.hint(), /^We could check only 9\d% of the 8 km around you\. That part has the Sun/);
+  assert.doesNotMatch(page.hint(), /\bAll\b|nowhere|100%/);
+});
+
 test('with part of the height data the scan speaks only for that part', async () => {
   let n = 0;
   services['s3.amazonaws.com'] = () => new Response('tile', { status: n++ % 2 ? 500 : 200 });
@@ -427,7 +438,7 @@ test('beside the southern edge the length has its own margin, in the face and in
 
 test('the rule about eyes stands beside a total answer, and the stricter one beside any other', async () => {
   await tarifa();
-  const rule = /stay on through every partial phase\. Only take them off during totality itself, when the Moon covers the Sun’s bright face completely\. If cloud hides the Sun or you aren’t sure, keep them on\. Put them back on the moment any bright sunlight returns\. Never decide by a colander, a clock or this page/;
+  const rule = /stay on through every partial phase\. Only inside the path of totality, and only while the Moon covers the Sun’s bright face completely, may they come off\. If cloud hides the Sun or you aren’t sure, keep them on\. Put them back on the moment any bright sunlight returns\. Never decide by a colander, a clock or this page/;
   assert.match(visible(page.report()), rule);
   assert.match(page.report(), /href="https:\/\/science\.nasa\.gov\/eclipses\/safety\/"/);
   assert.match(visible(page.report()), /allow 15 seconds either way for the start and the end\. How long totality lasts can be 10 seconds out/);

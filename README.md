@@ -6,9 +6,9 @@ partial eclipse in 16 UK towns. London sees about 42% of the Sun covered
 at about 10:00 BST. Tarifa gets about 4 minutes 41 seconds of totality starting
 at about 10:44:59 local time. All times are estimates.
 
-**Eclipse glasses stay on through every partial phase.** Only take them off during
-totality itself, when the Moon covers the Sun's bright face completely. If cloud hides
-the Sun or you aren't sure, keep them on. Put them back on the moment any bright
+**Eclipse glasses stay on through every partial phase.** Only inside the path of
+totality, and only while the Moon covers the Sun's bright face completely, may they
+come off. If cloud hides the Sun or you aren't sure, keep them on. Put them back on the moment any bright
 sunlight returns. Never decide by a colander, a clock or this site. Outside
 the path, and so everywhere in the UK, they stay on the whole time. Read
 [NASA on watching safely](https://science.nasa.gov/eclipses/safety/).
