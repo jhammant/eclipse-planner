@@ -154,6 +154,11 @@ def check(page, browser, width, mode, output, requests, errors, held):
     page.locator('#report', has_text='Partial').wait_for()
     assert 'stay on the whole time here' in report.inner_text()
 
+    # A link whose spot can't be read.
+    page.evaluate("location.hash = 'lat=&lng=91'")
+    page.locator('#finder-hint', has_text='That link is broken').wait_for()
+    assert not page.locator('.layout').is_visible() and 'York' not in report.inner_text()
+
     # A service that never answers: an honest sentence, and no old answer.
     ask('Silent Street')
     page.locator('#finder-hint', has_text='didn’t answer').wait_for(timeout=15_000)

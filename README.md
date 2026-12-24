@@ -6,9 +6,10 @@ partial eclipse in 16 UK towns. London sees about 42% of the Sun covered
 at about 10:00 BST. Tarifa gets about 4 minutes 41 seconds of totality starting
 at about 10:44:59 local time. All times are estimates.
 
-**Eclipse glasses stay on through every partial phase.** Only inside the path, and
-only while the bright Sun is completely covered, may they come off. Put them back on
-the moment light returns. Never decide by a colander, a clock or this site. Outside
+**Eclipse glasses stay on through every partial phase.** Only take them off during
+totality itself, when the Moon covers the Sun's bright face completely. If cloud hides
+the Sun or you aren't sure, keep them on. Put them back on the moment any bright
+sunlight returns. Never decide by a colander, a clock or this site. Outside
 the path, and so everywhere in the UK, they stay on the whole time. Read
 [NASA on watching safely](https://science.nasa.gov/eclipses/safety/).
 
@@ -23,10 +24,11 @@ An old link to the homepage with a fragment such as
 - The clocks belong to each place. The first table gives the start of totality
   or the maximum of a partial eclipse. The UK table uses BST throughout.
 - Every time is an estimate for sea level: allow 15 seconds either way, and 30 within
-  50 km of the edge of the path. `tests/accuracy.test.mjs` holds the code to that. It works
+  50 km of the edge of the path, with totality or without. A length of totality has its own
+  margin: 10 seconds, and about 35 too long within 50 km of the southern edge. `tests/accuracy.test.mjs` holds the code to that. It works
   out the contacts a second way, from NASA's own Besselian elements (`tests/nasa.mjs`), for
   every town and for spots along both edges. Well inside the path the two differ by up to
-  10 seconds, and close to the edge by up to 22. Our totality is the longer one: by up to
+  10 seconds, and close to the edge by up to 22. Our totality is usually the longer one: by up to
   5 seconds in the middle, 16 in Sana'a and 33 right beside the southern edge.
 - “Edge” means a spot within 3 km of NASA's limits on either side, or further out where our
   sums still give totality. Every pin is checked against
@@ -43,7 +45,8 @@ An old link to the homepage with a fragment such as
   close to the day.
 - Some of the path is in areas the Foreign Office warns against. Where its page advised
   against travel to a town on the day we read it, the town's page says that first, with the
-  day. Read [its advice](https://www.gov.uk/foreign-travel-advice) yourself before you decide
+  day. A pin or an address in a country with a warning everywhere gets it from its
+  coordinates. Any other spot abroad gets a link to the page for its country. Read [its advice](https://www.gov.uk/foreign-travel-advice) yourself before you decide
   where to watch.
 
 The eye rule is in `site/eyes.ts`. It stands beside every answer and on the front page, needs
@@ -56,19 +59,24 @@ Vite renders the tables into HTML at build time. The skyline calculation runs
 in the browser after a search, a location request, a tap on the map or a shared pin.
 
 - **Names.** The name shown always belongs to the coordinates. A link holds coordinates
-  only, and a name in an old link is ignored. A name that fits places far apart is a
-  question, not an answer: Granada is in Spain and in Nicaragua (`src/namesakes.ts`).
+  only, and a name in an old link is ignored. A name that fits several places is a
+  question, not an answer: Granada is in Spain and in Nicaragua (`src/namesakes.ts`). Only
+  results within 500 m of each other, in one country and one time zone, count as one place
+  (`src/hits.ts`).
 - **A new search** clears the old answer, picture and address first. An empty, failed or
-  unanswered search says so and shows no answer.
+  unanswered search says so and shows no answer. So does a link whose spot can't be read. A
+  late answer from the browser about your location never replaces a newer question.
 - **Silence is not a no.** Every outside service has a time limit (`src/within.ts`). If the
-  height tiles don't come, the page says it couldn't check the hills. The times and the
+  height tiles don't come, the page says it couldn't check the hills. "All" and "nowhere"
+  are said only when every square was checked. A building service that reports an error with
+  status 200 has failed. The times and the
   forecast don't wait for them.
 
 Who gets what:
 
 | Service | Gets |
 | --- | --- |
-| Nominatim (address search) | the text of a search, unless it is a town on our list |
+| Nominatim (address search) | the text of a search, unless it is a town on our list. Its name too, if you ask for another place called the same |
 | AWS Terrain Tiles | which height tiles are needed around the spot |
 | Overpass (buildings) | the spot, to 4 decimals, about 10 m |
 | Open-Meteo (forecast, last week only) | the spot, to 2 decimals, about 1 km |
