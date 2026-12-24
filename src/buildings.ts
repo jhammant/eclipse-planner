@@ -94,11 +94,14 @@ export async function fetchBuildings(
         const data = await within(LIMITS_MS.buildings, async (signal) => {
           const res = await fetch(endpoint, { method: 'POST', body, signal });
           if (!res.ok) throw new Error('No building data');
-          return res.json();
+          const answer = await res.json();
+          // Overpass reports its own time-outs with status 200, a remark and whatever it had by then.
+          if (answer.remark || !Array.isArray(answer.elements)) throw new Error('Incomplete building data');
+          return answer;
         });
         const out: BuildingRing[] = [];
 
-        for (const el of data.elements ?? []) {
+        for (const el of data.elements) {
           const height = parseHeight(el.tags);
 
           if (el.type === 'way' && Array.isArray(el.geometry)) {

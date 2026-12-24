@@ -84,7 +84,7 @@ export interface ShadeScanResult {
   best: { lat: number; lng: number; clearance: number; elevation: number } | null;
   /** Share of the checked area with the Sun clear of the skyline, 0-1. */
   openFraction: number;
-  /** Share of the area we had height data for, 0-1. What wasn't checked is unknown, not hidden. */
+  /** Share of the area we had height data for. Exactly 1 only when every square was checked: the rest is unknown, not hidden. */
   checkedFraction: number;
 }
 

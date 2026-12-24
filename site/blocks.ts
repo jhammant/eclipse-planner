@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { duration, formatTime } from '../src/eclipse.ts';
-import { longLength, plainAnswer, toMinute, type Answer, type Contact } from './answer.ts';
+import { estimate, lengthMargin, longLength, plainAnswer, toMinute, type Answer, type Contact } from './answer.ts';
 import { calendar, type CalendarEvent } from './calendar.ts';
 import { counter } from './counter.ts';
 import { eyeRule, eyeWords, NASA_SAFETY } from './eyes.ts';
@@ -60,7 +60,7 @@ export function safety(): string {
   ${eyeRule(true)}
   <p>That rule is for a place inside the path. Outside it, and so everywhere in the UK, glasses stay on from start to finish.</p>
   <p>Use undamaged eclipse glasses marked <strong>ISO 12312-2</strong> from a reputable supplier for every partial phase. Sunglasses won’t protect you.</p>
-  <p>How you know that the bright Sun is completely covered: you can no longer see any part of it through the glasses. Nothing else tells you. A cloud or a moved hand also puts out the little suns under a colander. Our times are estimates, and our pictures are drawings.</p>
+  <p>A cloud can hide the Sun from you in a partial phase too, and through the glasses that looks the same as totality. A cloud or a moved hand also puts out the little suns under a colander. Our times are estimates, and our pictures are drawings.</p>
   <p>Supervise children. Never look through binoculars, a telescope or a camera wearing eclipse glasses. These instruments need special front filters. Without glasses, stand with your back to the Sun and project its image through a pinhole onto white card. Watch the card, never look through the hole.</p>
   <p class="source">Source: ${cite(sources.safety)}. This part stays on the page whatever the day.</p>
 </div>`;
@@ -101,7 +101,7 @@ export function travel(): string {
 export function nearestLine(p: PlaceData, link: (name: string) => string): string {
   const near = p.nearest;
   if (!near || p.inUK || p.answer.kind === 'total') return '';
-  return `The nearest town on our list that goes dark is ${link(near.place.name)}, ${Math.round(near.km / 10) * 10} km to the ${near.compass}, for ${near.length}.`;
+  return `The nearest town on our list that goes dark is ${link(near.place.name)}, ${Math.round(near.km / 10) * 10} km to the ${near.compass}, for about ${near.length}.`;
 }
 
 // ---------------------------------------------------------------- what to do when
@@ -126,6 +126,8 @@ export function when(s: Site, r: string): string {
 // ---------------------------------------------------------------- calendar files
 
 const pageUrl = (p: PlaceData) => urlOf(p.path);
+/** The planner itself, open at the town: the only place that shows the live forecast. */
+const pinUrl = (p: PlaceData) => `${ORIGIN}/#lat=${p.lat}&lng=${p.lng}`;
 const zoned = (c: Contact | null, a: Answer) => (c ? `${c.clock} ${a.zoneName}` : '');
 
 function dayEvent(p: PlaceData): CalendarEvent {
@@ -136,7 +138,7 @@ function dayEvent(p: PlaceData): CalendarEvent {
   const lines = [
     eyeWords(a.dark),
     `Glasses marked ISO 12312-2. NASA on watching safely: ${NASA_SAFETY}`,
-    `Local time in ${p.name} (${a.zoneName}). Times are estimates for the town centre at sea level: allow ${a.margin} seconds either way.`,
+    `Local time in ${p.name} (${a.zoneName}). For the town centre at sea level. ${estimate(a)}`,
     `The Moon first touches the Sun: ${zoned(a.first, a)}.`,
     a.kind === 'total' ? `Totality: about ${zoned(a.second, a)} to ${zoned(a.third, a)}, about ${a.length}.` : `Most covered: ${a.maxClock} ${a.zoneName}, ${a.covered} of the Sun.`,
     a.kind === 'edge' ? 'This spot is too close to the edge of the path to promise totality.' : '',
@@ -165,16 +167,16 @@ const forecast = (who: string, url: string, name?: string): CalendarEvent => ({
 const DECIDE = 'Check travel advice and decide where to watch';
 
 function beforeEvents(p: PlaceData): CalendarEvent[] {
-  if (p.inUK) return [glasses(p.slug), forecast(p.slug, pageUrl(p), p.name)];
+  if (p.inUK) return [glasses(p.slug), forecast(p.slug, pinUrl(p), p.name)];
   const a = p.answer;
   const fcdo = advice(p.country)!;
-  const why = a.kind === 'total' ? `You looked at ${p.name}, which gets about ${a.length} of totality.`
-    : `${p.name} is not promised totality.${p.nearest ? ` ${p.nearest.place.name}, ${Math.round(p.nearest.km / 10) * 10} km to the ${p.nearest.compass}, gets ${p.nearest.length}.` : ''}`;
+  const why = a.kind === 'total' ? `You looked at ${p.name}, which gets about ${a.length} of totality. ${lengthMargin(a)}`
+    : `${p.name} is not promised totality.${p.nearest ? ` ${p.nearest.place.name}, ${Math.round(p.nearest.km / 10) * 10} km to the ${p.nearest.compass}, gets about ${p.nearest.length}.` : ''}`;
   return [{
     uid: `eclipse-2027-decide-${p.slug}@eclipse.hammantlabs.com`, start: DECIDE_BY, summary: DECIDE,
     description: [`Read the Foreign Office’s advice for ${p.country} first: ${fcdo.url}`, why,
       'This day is our suggestion, six months before the eclipse of 2 August 2027. Nobody publishes a last day. Move it if you like.', 'Check every passport against the entry rules.', pageUrl(p)].filter(Boolean).join('\n'),
-  }, glasses(p.slug), forecast(p.slug, pageUrl(p), p.name)];
+  }, glasses(p.slug), forecast(p.slug, pinUrl(p), p.name)];
 }
 
 /** Every calendar file of the site, by its path. */
@@ -244,7 +246,7 @@ export function standing(p: PlaceData, link: (name: string) => string, withNeare
   const edge = a.kind === 'edge'
     ? `NASA’s table puts ${p.name} town centre about ${out} km outside the path, and our own sums put it just inside. We promise totality only where both agree with room to spare.`
     : out !== null ? `${p.name} town centre is about ${out} km outside the path.` : `${p.name} is outside the path.`;
-  return `<p ${mark(sources.path)}>${edge}${near && withNearest ? ` The nearest town on our list that goes dark is ${link(near.place.name)}, ${Math.round(near.km / 10) * 10} km to the ${near.compass}, with ${near.length}.` : ''} Source: ${cite(sources.path)}.</p>`;
+  return `<p ${mark(sources.path)}>${edge}${near && withNearest ? ` The nearest town on our list that goes dark is ${link(near.place.name)}, ${Math.round(near.km / 10) * 10} km to the ${near.compass}, with about ${near.length}.` : ''} Source: ${cite(sources.path)}.</p>`;
 }
 
 /** Morocco's clocks, and nothing for anywhere else. */
@@ -254,7 +256,7 @@ export function clockNote(p: PlaceData): string {
 }
 
 /** What our own comparison with NASA supports. tests/accuracy.test.mjs holds the site to it. */
-export const MARGINS = 'Allow 15 seconds either way, and 30 within 50 km of the edge of the path.';
+export const MARGINS = 'Allow 15 seconds either way for every clock time, and 30 within 50 km of the edge of the path. A length of totality can be 10 seconds out, and about 35 seconds too long within 50 km of the southern edge.';
 
 export function method(): string {
   return `<p ${mark(sources.engine)}>Times are estimates, worked out for the town centre at sea level with ${cite(sources.engine)}, and tested against ${cite(sources.path)}. ${MARGINS}</p>`;
@@ -274,7 +276,7 @@ export function eventLabel(p: PlaceData): object {
   const a = p.answer;
   return {
     '@context': 'https://schema.org', '@type': 'Event',
-    name: `${a.kind === 'total' ? 'Total' : 'Partial'} solar eclipse in ${p.name}`,
+    name: `${{ total: 'Total solar', partial: 'Partial solar', edge: 'Solar' }[a.kind]} eclipse in ${p.name}`,
     description: sentence.plain(a),
     startDate: a.first!.utc.toISOString(), endDate: a.last!.utc.toISOString(),
     eventStatus: 'https://schema.org/EventScheduled', eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
@@ -360,7 +362,7 @@ export function trustPages(s: Site, name: string, counts: boolean): TrustPage[] 
   <p>${counts ? countWords() : 'This copy of the site counts nothing.'}</p>
   <h2>When you check a spot</h2>
   <ul>
-    <li><strong>A town from our own list</strong> needs no address search. Its times are worked out on your device.</li>
+    <li><strong>A town from our own list</strong> needs no address search. Its times are worked out on your device. Only if you then ask for another place of that name does the name go to the address service, like any other search.</li>
     <li><strong>Any other search</strong>: the words you typed go to <a href="https://operations.osmfoundation.org/policies/nominatim/">OpenStreetMap’s address service</a>, Nominatim. Leave out names and your house number: a town, street or postcode is enough.</li>
     <li><strong>“Use my location”</strong> asks your browser first. We don’t store the answer.</li>
   </ul>
@@ -395,22 +397,24 @@ export function trustPages(s: Site, name: string, counts: boolean): TrustPage[] 
     </tbody>
   </table></div>
   <h2>The times</h2>
+  <div ${mark(sources.path)}>
   <p>Times are worked out for the town centre at sea level. They are estimates. We worked the whole eclipse out a second time from NASA’s own elements, for every town here and for hundreds of points across the path, and compared the two.</p>
   <ul>
     <li>Well inside the path our times are up to 10 seconds from NASA’s, and mostly early. We say: allow 15.</li>
     <li>Within 50 km of the edge they are up to 22 seconds away. We say: allow 30. In Sana’a we start totality about 13 seconds before NASA does.</li>
-    <li>Our totality is usually longer than NASA’s, because we reckon with a slightly larger Moon: up to 5 seconds in the middle of the path, about 16 in Sana’a and up to 33 beside the southern edge. NASA’s longest anywhere is 6 minutes 23 seconds. We give Luxor 6 minutes 25.</li>
+    <li>Our totality is usually longer than NASA’s, because we reckon with a slightly larger Moon: up to 5 seconds in the middle of the path, about 16 in Sana’a and up to 33 beside the southern edge. NASA’s longest anywhere is 6 minutes 23 seconds. We give Luxor 6 minutes 25. We say: a length can be 10 seconds out, and about 35 too long within 50 km of the southern edge.</li>
   </ul>
+  </div>
   <p>So never use a time from this page to decide when to take glasses off or put them on.</p>
-  <p>Every town marked “total” lies inside NASA’s own limits with at least 3 km to spare. A spot within 3 km of those limits, on either side, is marked “on the edge”. So is any spot further out where our sums still give totality. No text there says 100%, and the picture keeps a thin rim of Sun. ${s.all.filter(p => p.answer.kind === 'edge').map(p => p.name).join(' and ')} is one.</p>
+  <p ${mark(sources.path)}>Every town marked “total” lies inside NASA’s own limits with at least 3 km to spare. A spot within 3 km of those limits, on either side, is marked “on the edge”. So is any spot further out where our sums still give totality. No text there says 100%, and the picture keeps a thin rim of Sun. ${s.all.filter(p => p.answer.kind === 'edge').map(p => p.name).join(' and ')} is one.</p>
   <h2>The sky</h2>
   <p>“Clear” counts the years from 1996 to 2025 with less than 30% cloud on 2 August, at the full hour nearest to maximum. The record is a coarse grid. It can miss low cloud near the Strait of Gibraltar.</p>
   <h2>Your own spot</h2>
   <p>The planner follows the line from your spot to the Sun over the hills, with the curve of the Earth and the bending of light in the air. It adds mapped buildings within 1.5 km, and uses 8 m where a building has no height. Trees and fences are on no map: tell it what stands in front of you.</p>
   <h2>Travel</h2>
-  <p>We give the Foreign Office’s page for each country and the day we read it. We repeat one thing only: where it advises against going to a town on our list, at all or unless you must. That line stands first on the town’s page and leaves with its reading, after 31 days.</p>
+  <p>We give the Foreign Office’s page for each country and the day we read it. We repeat one thing only: where it advises against going, at all or unless you must, to a town on our list or to a whole country. That line stands first and leaves with its reading, after 31 days. Any other spot abroad that you check gets a link to the page for its country, because we can’t tell which region’s advice holds there.</p>
   <h2>Animals</h2>
-  <p>NASA says birds stop singing, crickets start chirping and bees return to their hives when it goes dark, and that the effects of an eclipse on animals are not fully understood. Any animal drawn on this site is a drawing. None was studied.</p>
+  <p ${mark(sources.animals)}>NASA says birds stop singing, crickets start chirping and bees return to their hives when it goes dark, and that the effects of an eclipse on animals are not fully understood. Any animal drawn on this site is a drawing. None was studied.</p>
   <p>Seen a mistake? <a href="report-a-mistake.html">Tell us</a>.</p>`,
   }, {
     path: 'report-a-mistake.html', label: 'Report a mistake', type: 'WebPage',

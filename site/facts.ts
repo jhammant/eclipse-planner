@@ -66,9 +66,35 @@ export const WARNINGS: Record<string, { country: string; words: string }> = {
   Mecca: { country: 'Saudi Arabia', words: 'The Foreign Office advises against all but essential travel to Saudi Arabia, and that includes Mecca.' },
 };
 
+/**
+ * Countries where one or the other warning held everywhere on ADVICE_READ. There a pin or an
+ * address gets the warning from its coordinates alone, however its name is spelt.
+ */
+export const COUNTRY_WARNINGS: Record<string, string> = {
+  Yemen: 'The Foreign Office advises against all travel to Yemen.',
+  Libya: 'The Foreign Office advises against all travel to most of Libya, and against all but essential travel to the rest.',
+  'Saudi Arabia': 'The Foreign Office advises against all but essential travel to Saudi Arabia, and against all travel to within 10 km of its border with Yemen.',
+  Sudan: 'The Foreign Office advises against all travel to most of Sudan, and against all but essential travel to the rest.',
+  Somalia: 'The Foreign Office advises against all travel to most of Somalia, and against all but essential travel to the rest.',
+};
+
 /** What a town's page says before anything else. One dated fact, gone after 31 days. Empty where there is no warning. */
-export function travelWarning(town: string, now = Date.now()): string {
-  const w = WARNINGS[town];
+export const travelWarning = (town: string, now = Date.now()): string => warning(WARNINGS[town], now);
+
+/** What the planner says about travel to a spot that isn't one of our towns: a warning first, or a standing link after. */
+export function travelTo(country: string | undefined, now = Date.now()): { before: string; after: string } {
+  if (country === 'UK') return { before: '', after: '' };
+  const words = country && COUNTRY_WARNINGS[country];
+  if (words) return { before: warning({ country, words }, now), after: '' };
+  const s = country ? advice(country) : null;
+  return {
+    before: '',
+    after: s ? `<p class="source">Going there? Read the <a href="${s.url}">${s.name}</a> first. It can differ from one region to the next, and we can’t tell what it says about this spot.</p>`
+      : `<p class="source">Going there? Read the <a href="${sources.adviceIndex.url}">Foreign Office travel advice</a> for the country first.</p>`,
+  };
+}
+
+function warning(w: { country: string; words: string } | undefined, now: number): string {
   if (!w) return '';
   const s = advice(w.country)!;
   const gone = `There was a Foreign Office warning here when we last looked. Read its page for ${w.country} before you think of going: ${s.url.replace('https://www.', '')}`;

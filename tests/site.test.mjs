@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { calendars } from '../site/blocks.ts';
 import { calendar } from '../site/calendar.ts';
 import { litSun } from '../site/answer.ts';
-import { eyeRule } from '../site/eyes.ts';
+import { eyeRule, eyeWords } from '../site/eyes.ts';
 import { ADVICE_READ, day, EXPIRY_SCRIPT, READ, stale, travelWarning, WARNINGS } from '../site/facts.ts';
 import { visible, withoutAdviceFacts } from './read.mjs';
 import { site } from '../site/model.ts';
@@ -193,9 +193,47 @@ for (const id of FACES) {
       assert.doesNotMatch(said, /look up(?! (your|a) )|you can look|look (to the|east|west|north|south)|good to a few seconds|(take|come) off (at|when the (little|clock))|put the colander down/i, p.path);
       // Taking glasses off is spoken of in the rule itself, and where something is said to be no guide to it.
       for (const [sentence] of said.matchAll(/[^.]*\b(?:glasses|they)\b[^.]*\boff\b[^.]*\./g)) {
-        assert.match(sentence, /Only inside the path, and only while the bright Sun is completely covered|When to take your glasses off|never use (a time from this page|it or its clock)/i, `${p.path}: ${sentence}`);
+        assert.match(sentence, /Only take them off during totality itself, when the Moon covers the Sun’s bright face completely|When to take your glasses off|never use (a time from this page|it or its clock)/i, `${p.path}: ${sentence}`);
       }
     }
+  });
+
+  test(`${id}: the rule is the same words wherever it stands, and nothing says a dark filter is proof`, () => {
+    for (const p of all) {
+      for (const [rule] of html[p.path].matchAll(/<p class="eyes"[\s\S]*?<\/p>/g)) assert.ok([eyeRule(true), eyeRule(false)].includes(rule), p.path);
+      assert.doesNotMatch(visible(html[p.path]), /nothing else tells you|no longer see any/i, p.path);
+    }
+    for (const path of ['index.html', '2026/index.html']) assert.match(visible(html[path]), /A cloud can hide the Sun from you in a partial phase too/);
+  });
+
+  test(`${id}: beside every length stands how far it can be out`, () => {
+    for (const p of all.filter(x => x.kind === 'place' && x.place.answer.kind === 'total')) {
+      const near = p.place.name === 'Sana’a';
+      assert.match(visible(html[p.path]), near ? /Totality here can be about 35 seconds shorter than we say/ : /How long totality lasts can be 10 seconds out/, p.path);
+      assert.match(`${p.title} ${p.description}`, /about \d+ ?m/, p.path);
+    }
+    assert.match(visible(html['index.html']), /A length of totality can be 10 seconds out, and about 35 seconds too long within 50 km of the southern edge/);
+  });
+
+  test(`${id}: a search label promises no kind of eclipse at the edge`, () => {
+    const name = path => html[path].match(/"@type":"Event","name":"([^"]*)"/)[1];
+    assert.equal(name('places/tripoli.html'), 'Solar eclipse in Tripoli');
+    assert.equal(name('places/tarifa.html'), 'Total solar eclipse in Tarifa');
+    assert.equal(name('places/granada.html'), 'Partial solar eclipse in Granada');
+  });
+
+  test(`${id}: the 2026 page isn’t shared with a picture of 2027`, () => {
+    assert.match(html['2026/index.html'], /og:image" content="[^"]*\/icon-512\.png"/);
+    assert.doesNotMatch(html['2026/index.html'], /(share|eclipse-2027)\.png/);
+    assert.match(html['index.html'], /og:image" content="[^"]*\/(share|eclipse-2027)\.png"/);
+  });
+
+  test(`${id}: once their readings are too old, How we check keeps no comparison and no animals`, () => {
+    const page = html['how-we-check.html'];
+    const left = visible(page.replace(/<(p|div)\b[^>]*\bdata-fact\b[\s\S]*?<\/\1>/g, ''));
+    assert.match(visible(page), /13 seconds before NASA/);
+    assert.doesNotMatch(left, /\d+ seconds|6 minutes|3 km to spare|crickets/);
+    assert.match(left, /never use a time from this page to decide when to take glasses off/);
   });
 
   test(`${id}: every time is called an estimate, with a margin`, () => {
@@ -203,7 +241,7 @@ for (const id of FACES) {
       assert.ok(html[p.path].includes(`Times are estimates: allow ${p.place.answer.margin} seconds either way`), p.path);
     }
     assert.equal(town('Sana’a').answer.margin, 30);
-    assert.match(visible(html['index.html']), /Allow 15 seconds either way, and 30 within 50 km of the edge/);
+    assert.match(visible(html['index.html']), /Allow 15 seconds either way for every clock time, and 30 within 50 km of the edge/);
   });
 
   test(`${id}: where the Foreign Office advises against going, the page says that first`, () => {
@@ -314,6 +352,7 @@ test('Privacy names every service the code calls, how exactly, and the counter o
   assert.match(privacy(false), /coordinates, to about 1 kilometre/);
   assert.match(readFileSync('src/buildings.ts', 'utf8'), /lat\.toFixed\(4\)\},\$\{lng\.toFixed\(4\)\}\);\n/);
   assert.match(readFileSync('src/weather.ts', 'utf8'), /lat\.toFixed\(2\), longitude: lng\.toFixed\(2\)/);
+  assert.match(privacy(false), /ask for another place of that name does the name go to the address service/);
   assert.match(privacy(false), /counts nothing/);
   assert.doesNotMatch(privacy(false), /PostHog/);
   assert.match(privacy(true), /PostHog, at eu\.i\.posthog\.com/);
@@ -403,11 +442,19 @@ test('calendar files: one for the day and one for booking, for every place', () 
     assert.doesNotMatch(flat(body), /\bbook\b/i, path);
     assert.ok(flat(body).includes('https://science.nasa.gov/eclipses/safety/'), path);
   }
+  assert.ok(flat(all['calendar/eclipse-2027.ics']).includes(eyeWords(true)));
+  // The live forecast is in the planner, not on the town's own page.
+  for (const p of s.all) {
+    const forecast = flat(all[`calendar/${p.slug}-before.ics`]).split('BEGIN:VEVENT').find(e => e.includes('forecast-'));
+    assert.ok(forecast.includes(`https://eclipse.hammantlabs.com/#lat=${p.lat}&lng=${p.lng}`), p.name);
+  }
+  assert.match(flat(all['calendar/sana-a.ics']), /Totality here can be about 35 seconds shorter than we say/);
+  assert.match(flat(all['calendar/sana-a-before.ics']), /Totality here can be about 35 seconds shorter than we say/);
   for (const p of s.route) {
     const before = flat(all[`calendar/${p.slug}-before.ics`]);
     assert.match(before, /SUMMARY:Check travel advice and decide where to watch\r\n/, p.name);
     assert.match(before, /https:\/\/www\.gov\.uk\/foreign-travel-advice\/[a-z-]+/, p.name);
-    assert.match(flat(all[`calendar/${p.slug}.ics`]), /Never decide by a colander, a clock or this page/, p.name);
+    assert.ok(flat(all[`calendar/${p.slug}.ics`]).includes(eyeWords(p.answer.dark).replaceAll(';', '\\;')), p.name);
   }
 });
 

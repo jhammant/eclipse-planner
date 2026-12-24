@@ -37,8 +37,9 @@ export interface FaceClient {
   /**
    * `answer` is null where there is no eclipse. Its name belongs to its coordinates and is already
    * safe to put into markup. `town` is set only when the spot is one of our own towns.
+   * `travel` goes before the answer where the Foreign Office warns, and after it where we only link.
    */
-  showAnswer(el: HTMLElement, answer: Answer | null, town: Place | undefined): void;
+  showAnswer(el: HTMLElement, answer: Answer | null, town: Place | undefined, travel: { before: string; after: string }): void;
   /** Takes away the answer and the picture that came with it, before anything new is looked up. */
   clearAnswer(el: HTMLElement): void;
 }
@@ -50,7 +51,9 @@ export interface FaceClient {
 export function head(page: Page, face: Face): string {
   const r = rootOf(page.path);
   const url = urlOf(page.path);
-  const share = `${ORIGIN}/${face.id === 'plain' ? 'eclipse-2027.png' : 'share.png'}`;
+  // The share picture shows the day in 2027, so the page about 2026 goes out with the icon alone.
+  const past = page.kind === 'archive';
+  const share = `${ORIGIN}/${past ? 'icon-512.png' : face.id === 'plain' ? 'eclipse-2027.png' : 'share.png'}`;
   return `<meta charset="utf-8">${page.kind === 'notfound' ? `\n    <base href="${process.env.SITE_BASE ?? '/'}">` : ''}
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>${esc(page.title)}</title>
@@ -62,9 +65,9 @@ export function head(page: Page, face: Face): string {
     <meta property="og:description" content="${esc(page.description)}">
     <meta property="og:url" content="${url}">
     <meta property="og:image" content="${share}">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
-    <meta name="twitter:card" content="summary_large_image">
+    <meta property="og:image:width" content="${past ? 512 : 1200}">
+    <meta property="og:image:height" content="${past ? 512 : 630}">
+    <meta name="twitter:card" content="${past ? 'summary' : 'summary_large_image'}">
     <meta name="twitter:image" content="${share}">
     <meta name="theme-color" content="${face.theme[0]}" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="${face.theme[1]}" media="(prefers-color-scheme: dark)">

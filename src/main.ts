@@ -4,9 +4,11 @@ import { findPlace, places, uk, type Place } from './places';
 import { namesakes } from './namesakes';
 import './tool.css';
 import { clearAnswer, showAnswer } from '@face/client.ts';
-import { answerFrom } from '../site/answer.ts';
+import { answerFrom, estimate } from '../site/answer.ts';
+import { travelTo, travelWarning } from '../site/facts.ts';
 import { eyeRule } from '../site/eyes.ts';
 import { escapeText, shortName } from '../site/live.ts';
+import { tellApart, withoutDoubles, type Hit } from './hits';
 import { LIMITS_MS, within } from './within';
 import { forgetMissingTiles } from './dem';
 
@@ -59,6 +61,8 @@ interface State {
   zone: string;
   /** Another clock within about a kilometre, when the pin is beside such a border. */
   otherZone: string | undefined;
+  /** From the coordinates, for travel advice. Unknown away from the path. */
+  country: string | undefined;
   lat: number;
   lng: number;
   label: string;
@@ -88,6 +92,7 @@ const state: State = {
   lng: 0,
   zone: 'UTC',
   otherZone: undefined,
+  country: undefined,
   label: '',
   profile: null,
   circ: null,
@@ -133,7 +138,9 @@ const spotName = () => `this spot (${state.lat.toFixed(4)}, ${state.lng.toFixed(
 function tellFace(c: Circumstances | null) {
   if (!faceEl || event !== current) return;
   const name = escapeText(state.label ? shortName(state.label) : spotName());
-  showAnswer(faceEl, c && answerFrom(c, state.zone, name, state.frames), townAt(state.lat, state.lng));
+  const town = townAt(state.lat, state.lng);
+  showAnswer(faceEl, c && answerFrom(c, state.zone, name, state.frames), town,
+    town ? { before: travelWarning(town.name), after: '' } : travelTo(state.country));
 }
 
 // ---------------------------------------------------------------- permalink
@@ -147,12 +154,13 @@ interface Near { height: number; distance: number }
 /** A number written out in full. `Number('')` is 0, which would be a spot in the Atlantic. */
 const plainNumber = (s: string | null) => (s !== null && /^-?\d{1,3}(\.\d+)?$/.test(s) ? Number(s) : NaN);
 
-function readHash(): { lat: number; lng: number; near: Near } | null {
+/** Null when the address holds no spot at all, such as `#safety`. A spot that can't be read is `broken`. */
+function readHash(): { lat: number; lng: number; near: Near } | 'broken' | null {
   const h = new URLSearchParams(location.hash.replace(/^#/, ''));
   const lat = plainNumber(h.get('lat'));
   const lng = plainNumber(h.get('lng'));
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  if (!h.has('lat') && !h.has('lng')) return null;
+  if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return 'broken';
 
   // Older links also carry a name (`at`). It is left unread: anybody can write one, and the
   // name of a spot comes from its coordinates.
@@ -191,13 +199,19 @@ function writeHash(lat: number, lng: number) {
 }
 
 // Only fires for navigation we did not cause — a pasted link, or back/forward.
-window.addEventListener('hashchange', () => {
+window.addEventListener('hashchange', followHash);
+
+function followHash() {
   const h = readHash();
-  if (h) {
-    clearSearchBox();
-    goTo(h.lat, h.lng, '', h.near);
+  if (!h) return;
+  clearSearchBox();
+  if (h === 'broken') {
+    startOver();
+    setHint('That link is broken: it holds no spot we can read. Type a town or a postcode instead.');
+    return;
   }
-});
+  goTo(h.lat, h.lng, '', h.near);
+}
 
 // ---------------------------------------------------------------- map
 
@@ -359,10 +373,13 @@ function drawSightline(lat: number, lng: number, azimuth: number) {
 // ---------------------------------------------------------------- update cycle
 
 let generation = 0;
+/** The number of the request for the visitor's location that is still wanted, or 0. */
+let locating = 0;
 
 /** Nothing on the page may still speak about the last spot once somebody asks about another. */
 function forgetAnswer() {
   lookup?.abort();
+  locating = 0;
   generation++;
   stopPlayback();
   state.circ = null;
@@ -409,6 +426,7 @@ async function update(lat: number, lng: number, label = '', near?: Near) {
   state.lng = lng;
   state.label = label;
   state.otherZone = undefined;
+  state.country = undefined;
   state.buildings = 'pending';
   state.insideBuilding = false;
   $('.sky-panel').hidden = true;
@@ -428,9 +446,10 @@ async function update(lat: number, lng: number, label = '', near?: Near) {
   } else {
     reportEl.innerHTML = whereamiHtml() + '<p class="spinner">Finding the local time…</p>';
     try {
-      const { zoneAt, otherClock } = await within(LIMITS_MS.clocks, () => import('./zones'));
+      const { zoneAt, otherClock, countryAt } = await within(LIMITS_MS.clocks, () => import('./zones'));
       if (gen !== generation) return;
       state.zone = zoneAt(lat, lng);
+      state.country = countryAt(lat, lng);
       state.otherZone = otherClock(lat, lng, rough.peak.time);
     } catch {
       if (gen !== generation) return;
@@ -604,7 +623,7 @@ function summary(c: Circumstances) {
     ${state.otherZone ? `<p>Clocks change at a border about a kilometre from here. On the other side this is
       ${clock(main, state.otherZone)} ${zoneName(state.otherZone, main)}. Check which side you’ll be on.</p>` : ''}
     ${eyeRule(Boolean(c.totalBegin) && !c.edge)}
-    <p class="estimate">Times are estimates: allow ${c.margin} seconds either way. <a href="#safety">More on watching safely</a></p>`;
+    <p class="estimate">${estimate({ ...c, dark: Boolean(c.totalBegin) && !c.edge })} <a href="#safety">More on watching safely</a></p>`;
 }
 
 /** The rows, the reason there are none, or nothing when it isn't the week for it. */
@@ -977,11 +996,11 @@ document.querySelectorAll<HTMLButtonElement>('[data-town]').forEach(button => {
 
 searchInput.addEventListener('input', () => {
   lookup?.abort();
+  locating = 0;
   setHint('');
   offer('', []);
 });
 
-interface Hit { lat: number; lng: number; label: string }
 /** What each button on offer does, in the order they stand. */
 let offered: (() => void)[] = [];
 const choicesEl = $('#search-choices');
@@ -999,13 +1018,10 @@ choicesEl.addEventListener('click', (e) => {
   if (choice !== undefined) offered[Number(choice)]?.();
 });
 
-const kmBetween = (a: Hit, b: Hit) =>
-  Math.hypot(a.lat - b.lat, (a.lng - b.lng) * Math.cos((a.lat * Math.PI) / 180)) * 111.2;
-
 function askWhich(q: string, hits: Hit[]) {
-  const names = hits.map(h => shortName(h.label));
+  const names = tellApart(hits);
   offer(`There is more than one “${q}”. Which one do you mean?`, hits.map((h, i) => ({
-    text: names.filter(n => n === names[i]).length > 1 ? shortName(h.label, true) : names[i],
+    text: names[i],
     go: () => goTo(h.lat, h.lng, h.label),
   })));
 }
@@ -1022,13 +1038,13 @@ async function lookUp(q: string, another = false) {
   let hits: (Hit & { weight: number })[];
   try {
     const url = new URL('https://nominatim.openstreetmap.org/search');
-    url.search = new URLSearchParams({ format: 'json', q, limit: '8' }).toString();
-    const found: { lat?: string; lon?: string; display_name?: string; importance?: number }[] = await within(LIMITS_MS.address, async (cut) => {
+    url.search = new URLSearchParams({ format: 'json', q, limit: '8', addressdetails: '1' }).toString();
+    const found: { lat?: string; lon?: string; display_name?: string; importance?: number; address?: { country_code?: string } }[] = await within(LIMITS_MS.address, async (cut) => {
       const res = await fetch(url, { signal: cut });
       if (!res.ok) throw new Error('Lookup failed');
       return res.json();
     }, signal);
-    hits = found.map(h => ({ lat: parseFloat(h.lat ?? ''), lng: parseFloat(h.lon ?? ''), label: String(h.display_name ?? ''), weight: h.importance ?? 0 }))
+    hits = found.map(h => ({ lat: parseFloat(h.lat ?? ''), lng: parseFloat(h.lon ?? ''), label: String(h.display_name ?? ''), country: h.address?.country_code ?? String(h.display_name ?? '').split(',').pop()!.trim(), weight: h.importance ?? 0 }))
       .filter(h => Math.abs(h.lat) <= 90 && Math.abs(h.lng) <= 180 && h.label);
   } catch {
     if (!signal.aborted) setHint('The address service didn’t answer, so we have no answer for that. Try again, or pick a town from our list.');
@@ -1039,8 +1055,9 @@ async function lookUp(q: string, another = false) {
     setHint('No match found, so there is no answer to show. Try a postcode or a nearby town.');
     return;
   }
-  // A city, its county and its centre are one place.
-  const apart = hits.reduce<typeof hits>((kept, h) => (kept.some(k => kmBetween(k, h) < 40) ? kept : [...kept, h]), []);
+  const { zoneAt } = await within(LIMITS_MS.clocks, () => import('./zones')).catch(() => ({ zoneAt: (lat: number, lng: number) => `${lat},${lng}` }));
+  if (signal.aborted) return;
+  const apart = withoutDoubles(hits, zoneAt);
   // A namesake far down the ranking is rarely what was meant, but it stays one tap away.
   const likely = another ? apart : apart.filter(h => h.weight >= hits[0].weight - 0.25);
   if (likely.length > 1) {
@@ -1093,11 +1110,18 @@ $<HTMLButtonElement>('#use-location').addEventListener('click', () => {
   }
   startOver();
   setHint('Finding you…');
+  // The browser may take its time. By then somebody may have asked about another place.
+  const asked = locating = generation;
   navigator.geolocation.getCurrentPosition(
     (pos) => {
+      if (locating !== asked) return;
+      clearSearchBox();
       goTo(pos.coords.latitude, pos.coords.longitude, 'your location');
     },
-    () => setHint('We couldn’t get your location, so there is no answer to show. Type a town or postcode instead.'),
+    () => {
+      if (locating !== asked) return;
+      setHint('We couldn’t get your location, so there is no answer to show. Type a town or postcode instead.');
+    },
     { enableHighAccuracy: true, timeout: 10_000 },
   );
 });
@@ -1206,19 +1230,22 @@ findBtn.addEventListener('click', async () => {
     paintShadeGrid(result.grid, result.bounds);
     map?.fitBounds(result.bounds, { padding: 24, duration: 900 });
 
-    // A share of the ground, not of the Sun. "100%" here would read like full cover.
-    const open = result.openFraction === 1 ? 'All' : `${Math.floor(result.openFraction * 100)}%`;
-    const whole = result.checkedFraction >= 0.95;
-    const part = `the ${Math.max(1, Math.floor(result.checkedFraction * 100))}% of it we could check`;
+    // "All" and "nowhere" are for ground that was checked to the last square. Percentages here
+    // are shares of the ground, not of the Sun, so none of them may read "100%".
+    const whole = result.checkedFraction === 1;
+    const share = (part: number) => `${Math.max(1, Math.min(99, Math.floor(part * 100)))}%`;
+    const checked = `We could check only ${share(result.checkedFraction)} of the 8 km around you. `;
+    const rest = ' We know nothing about the rest, so this is not a no. Try again in a minute.';
     if (result.best.clearance <= 0) {
       setHint(whole
         ? 'By our height map, nowhere within 4 km has the Sun clear of the hills at maximum. An open view towards ' +
           'the Sun would have to be further away or higher up. Check the exact spot before you count on it.'
-        : `The height service sent only part of the 8 km around you. In ${part} the hills hide the Sun at maximum. ` +
-          'We know nothing about the rest, so this is not a no. Try again in a minute.');
+        : checked + 'In that part the hills hide the Sun at maximum.' + rest);
     } else {
+      const open = result.openFraction === 1 ? (whole ? 'All of the 8 km around you' : 'That part')
+        : `${share(result.openFraction)} of ${whole ? 'the 8 km around you' : 'that part'}`;
       setHint(
-        `${open} of ${whole ? 'the 8 km around you' : part} has the Sun above the skyline at maximum — the best ` +
+        `${whole ? '' : checked}${open} has the Sun above the skyline at maximum — the best ` +
           `spot clears it by ${result.best.clearance.toFixed(1)}° at ${result.best.elevation.toFixed(0)} m. ` +
           'Tap a green square to check that spot properly.',
       );
@@ -1329,8 +1356,5 @@ nfDistance.addEventListener('input', () => {
 
 // ---------------------------------------------------------------- start
 // Last, so every binding above is initialised before `update` runs.
-const seed = readHash();
-if (seed) {
-  goTo(seed.lat, seed.lng, '', seed.near);
-}
+followHash();
 syncNearFieldUI();

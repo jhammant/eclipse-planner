@@ -26,6 +26,7 @@ test('every town: contacts within the margin we state, same answer, share covere
     assert.equal(c.totalSeconds > 0 && !c.edge, n.seconds > 0, p.name);
     if (c.edge || !c.totalBegin) continue;
     assert.ok(apart(c.totalBegin, n.second) <= c.margin && apart(c.totalEnd, n.third) <= c.margin, p.name);
+    assert.ok(c.totalSeconds - n.seconds <= c.tooLong && n.seconds - c.totalSeconds <= 10, p.name);
   }
 });
 
@@ -37,6 +38,15 @@ test('the figures How we check gives for Sana’a and Luxor', () => {
   assert.equal(sanaa.c.margin, 30);
   assert.ok(luxor.c.totalSeconds - luxor.n.seconds <= 5);
   assert.equal(luxor.c.margin, 15);
+});
+
+test('one distance decides the margin, with totality or without', () => {
+  for (const p of places) {
+    const inside = kmInside(limits, p.lat, p.lng);
+    assert.equal(ours(p.lat, p.lng).margin, inside !== null && Math.abs(inside) < 50 ? 30 : 15, p.name);
+  }
+  assert.deepEqual(['Granada', 'Constantine', 'Málaga', 'London'].map(findPlace).map(p => ours(p.lat, p.lng).margin), [30, 30, 30, 15]);
+  assert.deepEqual(['Sana’a', 'Málaga', 'Luxor', 'Granada'].map(findPlace).map(p => ours(p.lat, p.lng).tooLong), [35, 10, 10, 0]);
 });
 
 test('hundreds of spots across the path stay within the margin, up to the edge on both sides', () => {
@@ -51,6 +61,7 @@ test('hundreds of spots across the path stay within the margin, up to the edge o
         if (!c?.totalSeconds || c.edge || c.peak.sun.altitude < 5) continue;
         const n = nasa(lat, lng);
         const off = Math.max(apart(c.totalBegin, n.second), apart(c.totalEnd, n.third));
+        assert.ok(c.totalSeconds - n.seconds <= c.tooLong && n.seconds - c.totalSeconds <= 10, `${lat}, ${lng}: ${(c.totalSeconds - n.seconds).toFixed(1)} s, we allow ${c.tooLong}`);
         assert.ok(n.seconds > 0, `${lat}, ${lng}: we promise totality and NASA gives none`);
         assert.ok(off <= c.margin, `${lat}, ${lng}, ${kmInside(limits, lat, lng).toFixed(1)} km inside: ${off.toFixed(1)} s`);
         worst[c.margin] = Math.max(worst[c.margin], off);

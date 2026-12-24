@@ -17,6 +17,8 @@ export const services = {
 };
 /** A service that takes the call and never answers. */
 export const silence = () => new Promise(() => {});
+/** Requests for the visitor's location, answered when the test says so: { found, refused }. */
+export const locations = [];
 /** Every address the page asked for. */
 export const asked = [];
 /** The page's own time limits run this many times faster, so a test of them needn't last as long. */
@@ -99,7 +101,10 @@ export async function openPage() {
       createElement: element,
       head: { appendChild() {} },
     },
-    navigator: { share: async data => { written.push(data.title, data.url); } },
+    navigator: {
+      share: async data => { written.push(data.title, data.url); },
+      geolocation: { getCurrentPosition: (found, refused) => locations.push({ found: (latitude, longitude) => found({ coords: { latitude, longitude } }), refused }) },
+    },
     requestAnimationFrame: f => painting.push(f),
     cancelAnimationFrame: () => { painting = []; },
     createImageBitmap: async () => ({ close() {} }),
@@ -160,6 +165,9 @@ export async function openPage() {
     answer: () => $('#face-answer').innerHTML,
     picture: () => $('#hero-shadow').innerHTML,
     hint: () => $('#finder-hint').textContent,
+    box: () => $('#place-search').value,
+    type: text => { $('#place-search').value = text; return $('#place-search').fire('input'); },
+    locate: () => $('#use-location').fire('click'),
     panels: () => !$('.layout').hidden,
     address: () => location.hash,
     open(hash) {

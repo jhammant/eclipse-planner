@@ -183,7 +183,7 @@ const face: Face = {
   layout, front, place,
   placeTitle: p => {
     const a = p.answer;
-    return a.kind === 'total' ? `${p.name}: dark for ${a.length} on 2 August 2027`
+    return a.kind === 'total' ? `${p.name}: dark for about ${a.length} on 2 August 2027`
       : a.kind === 'edge' ? `${p.name}: too close to call on 2 August 2027`
       : `${p.name}: ${a.about} of the Sun covered, 2 August 2027`;
   },

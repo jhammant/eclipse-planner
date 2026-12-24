@@ -73,6 +73,8 @@ export interface Circumstances {
   edge: boolean;
   /** Seconds to allow either way on every clock time here. */
   margin: number;
+  /** Seconds by which our totality may be longer than the real one. 0 where there is none. */
+  tooLong: number;
   /** The eclipse is already under way when the Sun rises, so `partialBegin` is sunrise. */
   sunrise: boolean;
   /** The Sun sets before the eclipse ends, so `partialEnd` is sunset. */
@@ -165,7 +167,8 @@ export function circumstances(observer: Astronomy.Observer, event = current): Ci
   const totalEnd = begin && end ? firstUp(end, begin, observer) : null;
   const totalSeconds = totalBegin && totalEnd ? (+totalEnd.time - +totalBegin.time) / 1000 : 0;
   const edge = onEdge(event, observer, totalSeconds);
-  const inside = event.limits ? kmInside(event.limits, observer.latitude, observer.longitude) : null;
+  const inside = event.limits ? kmToLimits(event.limits, observer.latitude, observer.longitude) : null;
+  const nearest = inside && Math.min(inside.north, inside.south);
 
   // Use the same lunar limb as the contact calculation. A very deep
   // partial must never be labelled total by rounding a disc overlap.
@@ -179,7 +182,8 @@ export function circumstances(observer: Astronomy.Observer, event = current): Ci
     totalSeconds,
     kind: totalSeconds || ev.kind !== 'total' ? String(ev.kind) : 'partial',
     edge,
-    margin: totalSeconds > 0 && (inside === null || inside < NEAR_EDGE_KM) ? 30 : 15,
+    margin: nearest === null ? (totalSeconds > 0 ? 30 : 15) : Math.abs(nearest) < NEAR_EDGE_KM ? 30 : 15,
+    tooLong: !totalSeconds ? 0 : inside === null || inside.south < NEAR_EDGE_KM ? 35 : 10,
     sunrise: partialBegin !== first,
     sunset: partialEnd !== last,
     peakAt: peak === deepest ? null : +peak.time < +deepest.time ? 'sunset' : 'sunrise',
@@ -240,10 +244,10 @@ function limitAt(points: number[][], lng: number): number | null {
 }
 
 /**
- * How far inside NASA's limits a spot is, in kilometres. Negative is outside.
+ * How far inside each of NASA's limits a spot is, in kilometres. Negative is outside.
  * Null where the table can't say: before its first rows and after its last, over open sea.
  */
-export function kmInside(table: Limits[], lat: number, lng: number): number | null {
+function kmToLimits(table: Limits[], lat: number, lng: number): { north: number; south: number } | null {
   const distance = (side: 'north' | 'south'): number | null => {
     const points = table.map(row => row[side]);
     const [here, east] = [limitAt(points, lng), limitAt(points, lng + 0.01)];
@@ -253,7 +257,13 @@ export function kmInside(table: Limits[], lat: number, lng: number): number | nu
     return ((side === 'north' ? here - lat : lat - here) * KM_PER_DEGREE) / Math.hypot(1, slope);
   };
   const [north, south] = [distance('north'), distance('south')];
-  return north === null || south === null ? null : Math.min(north, south);
+  return north === null || south === null ? null : { north, south };
+}
+
+/** The same, to whichever limit is nearer. */
+export function kmInside(table: Limits[], lat: number, lng: number): number | null {
+  const to = kmToLimits(table, lat, lng);
+  return to && Math.min(to.north, to.south);
 }
 
 /**
@@ -267,7 +277,12 @@ const MARGIN_KM = 3;
  * How far our clock times can be from NASA's. tests/nasa.mjs works the eclipse out again from
  * NASA's elements. Well inside the path the worst difference is 10 seconds. Closer to the edge
  * totality is short, a small shift moves its start a lot, and the worst is 22 seconds. Both
- * margins leave room for the hills on the Moon's rim, which neither sum knows.
+ * margins leave room for the hills on the Moon's rim, which neither sum knows. The one distance
+ * holds on both sides of the edge, with totality or without.
+ *
+ * The length has its own margin, because both ends can be out in opposite directions. Within the
+ * same distance of the southern limit ours is up to 33 seconds too long. Anywhere else it is
+ * within 8 seconds of NASA's.
  */
 const NEAR_EDGE_KM = 50;
 

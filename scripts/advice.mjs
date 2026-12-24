@@ -4,7 +4,7 @@
  *
  *   node --experimental-strip-types scripts/advice.mjs
  */
-import { ADVICE_READ, advice, adviceCountries, WARNINGS } from '../site/facts.ts';
+import { ADVICE_READ, advice, adviceCountries, COUNTRY_WARNINGS, WARNINGS } from '../site/facts.ts';
 
 /** What each page's own status was on ADVICE_READ. */
 const SEEN = {
@@ -32,4 +32,5 @@ for (const country of adviceCountries) {
 }
 console.log('\nWhat our pages say:');
 for (const { country, words } of Object.values(WARNINGS)) console.log(`  ${words} ${advice(country).url}`);
+for (const [country, words] of Object.entries(COUNTRY_WARNINGS)) console.log(`  ${words} ${advice(country).url}`);
 console.log(look ? `\n${look} to read again before you set ADVICE_READ in site/facts.ts.` : '\nNothing changed. Read the warnings above against their pages, then set ADVICE_READ in site/facts.ts.');

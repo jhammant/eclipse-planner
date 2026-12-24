@@ -76,6 +76,7 @@ export const uk = group('UK', 'Europe/London', [
 export const places = [...route, ...uk];
 
 export function findPlace(query: string): Place | undefined {
-  const fold = (s: string) => s.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  // Sana’a, Sana'a and Sanaa are one town, whatever the keyboard makes of the apostrophe.
+  const fold = (s: string) => s.trim().toLowerCase().normalize('NFD').replace(/[\p{M}'’‘ʼʻ`´]/gu, '');
   return places.find(p => fold(p.name) === fold(query));
 }

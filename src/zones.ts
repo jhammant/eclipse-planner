@@ -20,6 +20,20 @@ export function zoneAt(lat: number, lng: number): string {
   return data.find(({ rings }) => rings.some(ring => inside(lat, lng, ring)))?.zone ?? tzlookup(lat, lng);
 }
 
+/** The country each outline belongs to. Italy's covers Lampedusa alone and has no page of its own here. */
+const COUNTRY: Record<string, string> = {
+  'Africa/Ceuta': 'Spain', 'Europe/Madrid': 'Spain', 'Europe/Gibraltar': 'Gibraltar', 'Africa/Casablanca': 'Morocco',
+  'Africa/Algiers': 'Algeria', 'Africa/Tunis': 'Tunisia', 'Africa/Tripoli': 'Libya', 'Africa/Cairo': 'Egypt',
+  'Africa/Khartoum': 'Sudan', 'Asia/Riyadh': 'Saudi Arabia', 'Asia/Aden': 'Yemen', 'Africa/Mogadishu': 'Somalia',
+};
+
+/** The country of a spot, from its coordinates and never from a name: one on or beside the path, the UK, or unknown. */
+export function countryAt(lat: number, lng: number): string | undefined {
+  const outline = data.find(({ rings }) => rings.some(ring => inside(lat, lng, ring)));
+  if (outline) return COUNTRY[outline.zone];
+  return tzlookup(lat, lng) === 'Europe/London' ? 'UK' : undefined;
+}
+
 /** About a kilometre: more than the outlines, a phone's GPS or a finger on the map are out by. */
 const NEARBY = 0.01;
 

@@ -49,6 +49,8 @@ export interface Answer {
   maxClock: string;
   /** Seconds to allow either way on every clock time. */
   margin: number;
+  /** Seconds by which totality may be shorter than `seconds`. */
+  tooLong: number;
   /** Sunrise or sunset cut the view short, and which. */
   cut: 'sunrise' | 'sunset' | null;
   first: Contact | null;
@@ -131,6 +133,7 @@ export function answerFrom(c: Circumstances, zone: string, name: string, frames:
     zoneName: zoneName(zone, c.peak.time),
     maxClock: peakTime(c, zone),
     margin: c.margin,
+    tooLong: c.tooLong,
     cut: c.peakAt,
     first: contact(c.partialBegin, zone, true),
     second: contact(shown(c.totalBegin), zone, false),
@@ -162,10 +165,16 @@ export function plainAnswer(a: Answer): string {
   return `Partial ${where(a.name)}: ${a.covered} of the Sun covered at about ${a.cut ? `${a.cut}, ` : ''}${a.maxClock} ${a.zoneName}.`;
 }
 
-/** How far to trust the clock. */
-export function estimate(a: Answer): string {
-  return `Times are estimates: allow ${a.margin} seconds either way${a.kind === 'total' && a.margin > 15 ? ', because the edge of the path is close' : ''}.`;
+/** How far to trust the clock, and the length where one is given. */
+export function estimate(a: Pick<Answer, 'dark' | 'margin' | 'tooLong'>): string {
+  if (!a.dark) return `Times are estimates: allow ${a.margin} seconds either way.`;
+  return `Times are estimates: allow ${a.margin} seconds either way for the start and the end. ${lengthMargin(a)}`;
 }
+
+/** Said wherever one place's length is given. */
+export const lengthMargin = (a: Pick<Answer, 'tooLong'>): string => (a.tooLong > 10
+  ? `Totality here can be about ${a.tooLong} seconds shorter than we say.`
+  : `How long totality lasts can be ${a.tooLong} seconds out.`);
 
 /** What stands under every answer, whoever draws it: how good the times are, and the rule about eyes. */
 export const beside = (a: Answer): string => `<p class="estimate">${estimate(a)}</p>

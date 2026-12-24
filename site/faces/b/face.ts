@@ -221,7 +221,7 @@ const face: Face = {
   layout, front, place,
   placeTitle: p => {
     const a = p.answer;
-    return a.kind === 'total' ? `${p.name}: second contact ${a.second!.clock}, ${shortLength(a.seconds)}`
+    return a.kind === 'total' ? `${p.name}: second contact about ${a.second!.clock}, about ${shortLength(a.seconds)}`
       : a.kind === 'edge' ? `${p.name}: on the limit of totality, 2 August 2027`
       : `${p.name}: magnitude ${a.magnitude.toFixed(3)} at ${a.maxClock}, 2 August 2027`;
   },
