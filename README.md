@@ -3,8 +3,14 @@
 [Plan for Monday 2 August 2027](https://eclipse.hammantlabs.com/).
 Compare totality at 25 town centres in and around the path, or look up the
 partial eclipse in 16 UK towns. London sees about 42% of the Sun covered
-at 10:00 BST. Tarifa gets about 4 minutes 41 seconds of totality starting
-at 10:44:59 local time.
+at about 10:00 BST. Tarifa gets about 4 minutes 41 seconds of totality starting
+at about 10:44:59 local time. All times are estimates.
+
+**Eclipse glasses stay on through every partial phase.** Only inside the path, and
+only while the bright Sun is completely covered, may they come off. Put them back on
+the moment light returns. Never decide by a colander, a clock or this site. Outside
+the path, and so everywhere in the UK, they stay on the whole time. Read
+[NASA on watching safely](https://science.nasa.gov/eclipses/safety/).
 
 [Replay 12 August 2026](https://eclipse.hammantlabs.com/2026/) in the archive.
 An old link to the homepage with a fragment such as
@@ -16,11 +22,14 @@ An old link to the homepage with a fragment such as
   because older browsers and Node versions still add an hour.
 - The clocks belong to each place. The first table gives the start of totality
   or the maximum of a partial eclipse. The UK table uses BST throughout.
-- The figures are sea-level estimates. Tests compare the middle and length of
-  totality with eight points on [NASA’s centre line](https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2027Aug02Tpath.html).
-  Allow a few seconds for differences. Check your exact position near the edge.
-- “Edge” means a spot where our sums give totality but NASA's limits put it outside,
-  or less than 3 km inside. Every pin is checked against
+- Every time is an estimate for sea level: allow 15 seconds either way, and 30 within
+  50 km of the edge of the path. `tests/accuracy.test.mjs` holds the code to that. It works
+  out the contacts a second way, from NASA's own Besselian elements (`tests/nasa.mjs`), for
+  every town and for spots along both edges. Well inside the path the two differ by up to
+  10 seconds, and close to the edge by up to 22. Our totality is the longer one: by up to
+  5 seconds in the middle, 16 in Sana'a and 33 right beside the southern edge.
+- “Edge” means a spot within 3 km of NASA's limits on either side, or further out where our
+  sums still give totality. Every pin is checked against
   [NASA's table](https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2027Aug02Tpath.html),
   which stops about 3 km short of our southern limit. Tripoli is one. No text there says
   100%, and the picture and the saved video keep a thin rim of Sun. `src/eclipse.ts` caps
@@ -32,30 +41,48 @@ An old link to the homepage with a fragment such as
   2 August, at the full UTC hour nearest to maximum. ERA5 is a coarse grid
   and can miss low cloud near the Strait of Gibraltar. Check the forecast
   close to the day.
-- Check [Foreign Office advice](https://www.gov.uk/foreign-travel-advice)
-  before booking. Some of the path is in areas with travel warnings.
+- Some of the path is in areas the Foreign Office warns against. Where its page advised
+  against travel to a town on the day we read it, the town's page says that first, with the
+  day. Read [its advice](https://www.gov.uk/foreign-travel-advice) yourself before you decide
+  where to watch.
 
-**Watch safely.** Wear undamaged ISO 12312-2 eclipse glasses for every partial
-phase, including the entire UK eclipse. Only inside the path while the bright
-Sun is completely hidden may you remove them. Replace them immediately when
-sunlight returns. Never rely on calculated times or the simulation for eye
-safety. Read [NASA’s safety guidance](https://science.nasa.gov/eclipses/safety/).
+The eye rule is in `site/eyes.ts`. It stands beside every answer and on the front page, needs
+no script and never expires. Nothing on the site may tell anybody to look up because of what
+a colander, a clock, a countdown or a drawing shows. The tests check both.
 
 ## Checking a spot
 
 Vite renders the tables into HTML at build time. The skyline calculation runs
-in the browser after a search, a tap on a town, a location request or a shared
-pin. Town names in the timetable work offline once the page has loaded.
-Other searches send the submitted query to Nominatim. Map, terrain, building
-and short-range forecast providers receive the spot being checked. Shared links
-include the exact pin and, for a town from the timetable, its name. They never
-include the address a search returned. The page says all this beside the search
-box and the link button, because
+in the browser after a search, a location request, a tap on the map or a shared pin.
+
+- **Names.** The name shown always belongs to the coordinates. A link holds coordinates
+  only, and a name in an old link is ignored. A name that fits places far apart is a
+  question, not an answer: Granada is in Spain and in Nicaragua (`src/namesakes.ts`).
+- **A new search** clears the old answer, picture and address first. An empty, failed or
+  unanswered search says so and shows no answer.
+- **Silence is not a no.** Every outside service has a time limit (`src/within.ts`). If the
+  height tiles don't come, the page says it couldn't check the hills. The times and the
+  forecast don't wait for them.
+
+Who gets what:
+
+| Service | Gets |
+| --- | --- |
+| Nominatim (address search) | the text of a search, unless it is a town on our list |
+| AWS Terrain Tiles | which height tiles are needed around the spot |
+| Overpass (buildings) | the spot, to 4 decimals, about 10 m |
+| Open-Meteo (forecast, last week only) | the spot, to 2 decimals, about 1 km |
+| OpenFreeMap | which map tiles are on screen |
+
+The Privacy page says the same, and so does a line beside the search box, because
 [Nominatim asks](https://operations.osmfoundation.org/policies/nominatim/) people
 not to submit personal data.
 
-The page counter in `src/analytics.ts` is off unless `VITE_POSTHOG_KEY` is set at
-build time. It sends the host and page, never the address or pin. Don't add a
+One setting, `VITE_POSTHOG_KEY` in the environment of the build, decides both whether the
+page counter in `src/analytics.ts` is in the bundle and what the Privacy page says about it
+(`site/counter.ts`). `.env` files are not read, so the two can't disagree. The counter runs
+on the front page and in the 2026 archive, and sends the host and page, never the address
+or pin. Don't add a
 general-purpose counter script: most send the full page address, and here the
 part after `#` is somebody's spot.
 
@@ -112,6 +139,10 @@ by clear sky.
 made by `scripts/zones.mjs`. `tz-lookup` covers the rest of the world. It is a coarse
 grid, and near borders it can be tens of kilometres out.
 
+`npm test` runs against whichever face is in `dist/`. `tests/page.mjs` runs the built
+planner in Node on a stand-in for the browser. A test can make any outside service fail,
+answer oddly or never answer.
+
 With Python Playwright and its Chromium and WebKit browsers installed,
 run each check separately. The script serves local files through interception
 and blocks external requests. Screenshots go to the output directory.
@@ -133,16 +164,19 @@ command, then rebuild. Droid Sans is bundled under the
 `site/` writes everything that is not the planner itself: a page for each of the 41
 places, About, Contact, Privacy, How we check, Report a mistake, a page for a wrong
 address, two calendar files for each place (`calendar/<place>.ics` for the day and
-`calendar/<place>-before.ics` for what to do first), the sitemap and the labels
+`calendar/<place>-before.ics` for what to do first), `calendar/decide-by.ics`, the sitemap and the labels
 search engines read. `npm run build` runs it after Vite.
 
 Every fact on a page carries its source and the day we read it (`site/facts.ts`).
-A fact that has not been read again within its time (31 days for travel links, 400
-for astronomy) takes itself off the page in the reader's browser and leaves one
-plain line. To read the sources again, open each address in `site/facts.ts`, check
-the page still says what we say, set `READ` to the day, and rebuild.
+A fact that has not been read again within its time (31 days for travel, 400 for
+astronomy) takes itself off the page in the reader's browser and leaves one plain line.
+With scripts off it stays, with its day beside it. `npm run deploy` refuses to publish
+one that is already too old. To read the sources again, open each address in
+`site/facts.ts`, check the page still says what we say, set its day, and rebuild.
 
-Travel advice is never repeated, only linked: the Foreign Office changes it.
+Travel warnings are dated facts too (`WARNINGS` and `ADVICE_READ` in `site/facts.ts`).
+`npm run advice` asks GOV.UK whether the status of any of the 12 countries has changed or
+its page has been edited. It changes nothing. A person reads the pages and sets the day.
 
 ### Faces
 
@@ -153,7 +187,7 @@ its own layout, drawings, words, stylesheet, fonts and icons. The facts are shar
 | --- | --- | --- |
 | `plain` | Will I see the eclipse? | The working draft. Never published. |
 | `a` | Bring a Colander | What the holes of a colander throw on the ground where you are staying. |
-| `b` | Second Contact | An almanac page: the four contacts and where on the Sun's rim to watch. |
+| `b` | Second Contact | An almanac page: the four contacts and where on the Sun's rim each one happens. |
 | `c` | Two Dawns | A notice pinned up in your street, and a lino print of it under the sky it will have. |
 
 ```bash
@@ -177,23 +211,34 @@ The site is a private S3 bucket behind CloudFront.
 FACE=a VITE_POSTHOG_KEY=<project-key> DIST_ID=<cloudfront-id> npm run deploy
 ```
 
-`scripts/deploy.sh` builds the face you name and publishes it; it refuses the
-plain face. `scripts/deploy-archive.sh` then publishes `/2026/`. The bucket has
-no index pages, so the archive is stored under the exact name `2026/`, and place
-pages are flat files (`places/tarifa.html`). Leave the key out to publish without
-a counter. For `404.html` to be shown, CloudFront must answer 403 and 404 from
-the bucket with `/404.html`.
+Try it first. A dry run builds, reads what is there, prints every upload and delete, and
+changes nothing:
+
+```bash
+FACE=a npm run deploy -- --dryrun
+```
+
+`scripts/deploy.sh` refuses the plain face and any fact that is too old. It puts new files
+up first and pages last, the front page last of all. It never syncs with `--delete`. Old
+hashed files in `assets/` stay, for visitors who still hold the page before. Each release
+leaves a list of its pages and calendar files in `site-files.json`. The next one deletes,
+one by one, only what is on that list and no longer in the build (`scripts/retired.mjs`).
+
+The bucket has no index pages, so `scripts/deploy-archive.sh`, a step of the same release,
+stores the archive under the exact name `2026/`, and place pages are flat files
+(`places/tarifa.html`). Leave the key out to publish without a counter. For `404.html` to be
+shown, CloudFront must answer 403 and 404 from the bucket with `/404.html`.
 
 ## Limits
 
 - **No map data contains trees.** A “clear” answer means that hills and mapped
   buildings are not in the way. Describe your trees and fences yourself.
 - The terrain is bare ground at about 30 m resolution.
-- Totality lengths differ from NASA's by up to 5 seconds, because NASA uses a
-  slightly smaller Moon and a different clock correction.
-- The Foreign Office links were last opened on 23 December 2026 (`READ` in
-  `site/facts.ts`). They leave the page by themselves 31 days after that, so
-  read them again each month.
+- Times differ from NASA's because NASA uses a slightly smaller Moon for totality and a
+  different clock correction. The real edge of the Moon has mountains and valleys, which
+  neither sum includes.
+- Travel advice was last read on 24 December 2026 (`ADVICE_READ` in `site/facts.ts`). It
+  leaves the page by itself 31 days after that, so read it again each month.
 - Place pages are worked out for the town centre at sea level. Tripoli is given as
   "on the edge": NASA's table puts it just outside the path and our sums just inside.
 
