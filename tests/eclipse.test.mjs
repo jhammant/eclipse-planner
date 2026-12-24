@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { findPlace, route, uk } from '../src/places.ts';
 import * as sky from '../src/eclipse.ts';
 import { otherClock, zoneAt } from '../src/zones.ts';
+import { townOnFront, withoutAdviceFacts } from './read.mjs';
 
 const at = (lat, lng, event) => sky.circumstances(sky.observerAt(lat, lng, 0), event);
 function close(actual, expected, tolerance) {
@@ -12,7 +13,8 @@ function close(actual, expected, tolerance) {
 
 test('built homepage has the new date only', () => {
   const html = readFileSync('dist/index.html', 'utf8');
-  assert.equal(html.includes('12 August 2026'), false);
+  // Only the link to the archive may name the old day.
+  assert.equal(html.replace(/<a href="2026\/">[^<]*<\/a>/, '').includes('12 August 2026'), false);
   assert.ok(html.includes('2 August 2027'));
 });
 
@@ -115,7 +117,8 @@ test('status follows the pin and never suggests when to remove glasses', async (
   const status = when => statusAt(when, c, [c.peak], p.zone);
   assert.match(status(new Date('2027-08-01')).detail, /09:40/);
   assert.doesNotMatch(status(c.peak.time).headline, /100%/);
-  assert.match(status(c.peak.time).detail, /glasses/);
+  assert.match(status(c.peak.time).detail, /Glasses on\..*can’t tell you when to take them off/);
+  for (let t = +c.partialBegin.time; t < +c.partialEnd.time; t += 60_000) assert.doesNotMatch(status(new Date(t)).detail, /\blook\b/i);
   assert.doesNotMatch(status(new Date('2027-08-03')).detail, /next|2027/);
 });
 
@@ -124,13 +127,14 @@ test('built planner includes a working archive, safety guidance and sources', ()
   const archive = readFileSync('dist/2026/index.html', 'utf8');
   assert.match(html, /href="2026\/"/);
   assert.match(archive, /This eclipse is over/);
-  assert.match(archive, /Plan for 2 August 2027/);
-  assert.equal(html.match(/data-town=/g).length, route.length + uk.length);
+  assert.match(archive, /href="[^"]*"[^>]*>(Plan for|Read the notice for) 2 August 2027/);
+  for (const p of [...route, ...uk]) assert.ok(townOnFront(html, p.name).length > p.name.length, p.name);
   const advice = html.matchAll(/gov\.uk\/foreign-travel-advice\/([a-z-]+)/g);
   assert.deepEqual([...new Set([...advice].map(m => m[1]))].sort(),
     ['algeria', 'british-indian-ocean-territory', 'egypt', 'gibraltar', 'libya', 'morocco', 'saudi-arabia', 'somalia', 'spain', 'sudan', 'tunisia', 'yemen']);
   assert.doesNotMatch(html, /<!-- (map|route|uk|weather|countries|spot|safety|footer) -->/);
   assert.doesNotMatch(html, /cloud figures are unavailable/);
+  assert.match(archive, /<title>[^<]*12 August 2026/);
   for (const page of [html, archive]) {
     assert.match(page, /ISO 12312-2/);
     assert.match(page, /science.nasa.gov\/eclipses\/safety/);
@@ -144,9 +148,13 @@ test('UK timetable rounds maximum to the nearest minute', () => {
     ['Plymouth', '09:56', 46], ['Belfast', '09:57', 31], ['Edinburgh', '10:00', 27],
     ['Lerwick', '10:05', 15], ['London', '10:00', 42],
   ]) {
-    const row = html.split('data-town="' + name + '"')[1].split('</tr>')[0];
-    assert.ok(row.includes('<td>' + peak + '</td>'), name);
-    assert.ok(row.includes('<td>' + pct + '%</td>'), name);
+    const said = townOnFront(html, name);
+    assert.match(said, new RegExp(`(?<![\\d:])${peak}(?![\\d:])`), said);
+    // The almanac face gives the share of the Sun's width instead of its area.
+    const p = findPlace(name);
+    const { sun, moon, separation } = at(p.lat, p.lng).peak;
+    const magnitude = ((sun.angularRadius + moon.angularRadius - separation) / (2 * sun.angularRadius)).toFixed(3);
+    assert.ok(new RegExp(`(?<!\\d)${pct}%`).test(said) || said.includes(magnitude), said);
   }
 });
 
@@ -166,21 +174,25 @@ test('every town sold as total is inside NASA’s own limits, and the edge is ma
   }
   assert.equal(at(findPlace('Tripoli').lat, findPlace('Tripoli').lng).edge, true);
   const html = readFileSync('dist/index.html', 'utf8');
-  const row = html.split('data-town="Tripoli"')[1].split('</tr>')[0];
-  assert.match(row, /Edge/);
-  assert.doesNotMatch(row, /Total/);
+  for (const p of route) {
+    const said = townOnFront(html, p.name);
+    const c = at(p.lat, p.lng);
+    // A length of totality is the promise, in every face's words for it.
+    assert.equal(/\d ?m(in)? \d+ ?s/.test(said), c.totalSeconds > 0 && !c.edge, said);
+    assert.equal(/\bedge\b|too close to call|no promise/i.test(said), c.edge, said);
+  }
+  assert.doesNotMatch(townOnFront(html, 'Tripoli').replace('may miss totality', ''), /total|goes dark|dark at/i);
 });
 
-test('travel advice is never repeated, only linked with the day it was read', () => {
+test('the front page never speaks for the Foreign Office outside its dated fact', () => {
   const html = readFileSync('dist/index.html', 'utf8');
-  const row = name => html.split('data-town="' + name + '"')[1].split('</tr>')[0];
 
-  for (const name of ['Tripoli', 'Benghazi', 'Jeddah', 'Mecca', 'Sana’a', 'Tarifa']) assert.doesNotMatch(row(name), /class="advice"/);
-  assert.doesNotMatch(html, /Essential travel only|Do not travel|avoid all travel|against all travel/i);
+  for (const name of ['Tripoli', 'Benghazi', 'Jeddah', 'Mecca', 'Sana’a', 'Tarifa']) assert.doesNotMatch(townOnFront(html, name), /travel|advice|advise/i);
+  assert.doesNotMatch(withoutAdviceFacts(html), /Essential travel|Do not travel|avoid all travel|against (all travel|going)/i);
   const section = html.split('id="travel"')[1].split('</section>')[0];
-  assert.match(section, /We read each one on 23 December 2026/);
+  assert.match(section, /We read each one on 24 December 2026/);
   assert.equal(section.match(/href="https:\/\/www\.gov\.uk\/foreign-travel-advice\/[a-z-]+"/g).length, 12);
-  assert.match(html, /data-source="https:\/\/www\.gov\.uk\/foreign-travel-advice" data-read="2026-12-23" data-lasts="31"/);
+  assert.match(html, /data-source="https:\/\/www\.gov\.uk\/foreign-travel-advice" data-read="2026-12-24" data-lasts="31"/);
 });
 
 test('first contact times quoted in the booking steps are the computed ones', () => {
@@ -189,7 +201,7 @@ test('first contact times quoted in the booking steps are the computed ones', ()
     const p = findPlace(name);
     return sky.formatTime(at(p.lat, p.lng).partialBegin.time, p.zone);
   };
-  assert.ok(html.includes(`at ${first('Tarifa')} in Tarifa and at ${first('Luxor')} in Luxor`));
+  assert.ok(html.includes(`at about ${first('Tarifa')} in Tarifa and at about ${first('Luxor')} in Luxor`));
 });
 
 test('a page view carries the host and page, never the spot in the address', () => {
@@ -232,8 +244,7 @@ test('no spot beyond NASA’s limits is promised totality, however long our sums
       assert.equal(seen(2).edge, true, label);
       assert.equal(seen(6).edge, false, label);
       assert.ok(seen(6).totalSeconds > 0, label);
-      const outside = seen(-2);
-      assert.ok(outside.edge || outside.totalSeconds === 0, label);
+      assert.equal(seen(-2).edge, true, label);
     }
   }
 });

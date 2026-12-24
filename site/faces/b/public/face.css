@@ -138,7 +138,7 @@ tbody tr:last-child th, tbody tr:last-child td { border-bottom: 1.5px solid var(
 .button { display: inline-block; border: 1.5px solid var(--ink); padding: 9px 14px; margin: 0 10px 10px 0; text-decoration: none; text-transform: uppercase; letter-spacing: 0.1em; font-size: 0.86rem; }
 .button:first-child { background: var(--ink); color: var(--paper); }
 .exact { font-style: italic; }
-.along { display: flex; justify-content: space-between; gap: 12px; border-top: 4px double var(--rule); padding-top: 12px; font-style: italic; margin-bottom: 30px; }
+.along { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; border-top: 4px double var(--rule); padding-top: 12px; font-style: italic; margin-bottom: 30px; }
 .along a { min-height: 44px; display: inline-flex; align-items: center; }
 .words { max-width: 44rem; margin-bottom: 40px; }
 .words h2 { margin-top: 1.8em; border-top: 1.5px solid var(--rule); padding-top: 12px; }
@@ -189,3 +189,16 @@ tbody tr:last-child th, tbody tr:last-child td { border-bottom: 1.5px solid var(
   .contacts-table th .roman { min-width: 1.5em; }
   .figures { grid-template-columns: 1fr; }
 }
+
+/* The rule about eyes, how good the times are, a travel warning. */
+.eyes { border: 1px solid currentColor; border-left-width: 5px; padding: 8px 12px; max-width: 62ch; margin: 0 0 14px; }
+.estimate { font-style: italic; margin: 0 0 10px; }
+.warning { border: 2px solid currentColor; padding: 10px 14px; max-width: 62ch; margin: 0 0 18px; }
+.choices { margin: 10px 0 4px; }
+.choices button { display: block; width: 100%; max-width: 420px; text-align: left; padding: 10px 12px; margin: 0 0 6px; }
+/* The question a search can come back with has to be seen. */
+.finder-hint { font-size: 1.02rem; color: var(--ink); }
+.report .eyes { margin-top: 10px; }
+.report [data-retry] { margin-top: 8px; }
+/* The planner stands in half the page on a wide screen, so its panels go under each other. */
+@media (min-width: 900px) { .ask .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'report' 'map' 'sky'; } }

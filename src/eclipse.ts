@@ -71,6 +71,8 @@ export interface Circumstances {
   kind: string;
   /** Too close to the limit of the path to promise totality, or to rule it out. */
   edge: boolean;
+  /** Seconds to allow either way on every clock time here. */
+  margin: number;
   /** The eclipse is already under way when the Sun rises, so `partialBegin` is sunrise. */
   sunrise: boolean;
   /** The Sun sets before the eclipse ends, so `partialEnd` is sunset. */
@@ -163,6 +165,7 @@ export function circumstances(observer: Astronomy.Observer, event = current): Ci
   const totalEnd = begin && end ? firstUp(end, begin, observer) : null;
   const totalSeconds = totalBegin && totalEnd ? (+totalEnd.time - +totalBegin.time) / 1000 : 0;
   const edge = onEdge(event, observer, totalSeconds);
+  const inside = event.limits ? kmInside(event.limits, observer.latitude, observer.longitude) : null;
 
   // Use the same lunar limb as the contact calculation. A very deep
   // partial must never be labelled total by rounding a disc overlap.
@@ -176,6 +179,7 @@ export function circumstances(observer: Astronomy.Observer, event = current): Ci
     totalSeconds,
     kind: totalSeconds || ev.kind !== 'total' ? String(ev.kind) : 'partial',
     edge,
+    margin: totalSeconds > 0 && (inside === null || inside < NEAR_EDGE_KM) ? 30 : 15,
     sunrise: partialBegin !== first,
     sunset: partialEnd !== last,
     peakAt: peak === deepest ? null : +peak.time < +deepest.time ? 'sunset' : 'sunrise',
@@ -260,13 +264,22 @@ export function kmInside(table: Limits[], lat: number, lng: number): number | nu
 const MARGIN_KM = 3;
 
 /**
+ * How far our clock times can be from NASA's. tests/nasa.mjs works the eclipse out again from
+ * NASA's elements. Well inside the path the worst difference is 10 seconds. Closer to the edge
+ * totality is short, a small shift moves its start a lot, and the worst is 22 seconds. Both
+ * margins leave room for the hills on the Moon's rim, which neither sum knows.
+ */
+const NEAR_EDGE_KM = 50;
+
+/**
  * Totality is promised only where our sums give it and NASA's limits hold the spot with
  * room to spare. Length alone can't tell: it reaches 72 seconds outside NASA's limit.
+ * Within the margin on the far side nobody can rule totality out either, so that is edge too.
  */
 function onEdge(event: Eclipse, observer: Astronomy.Observer, totalSeconds: number): boolean {
   if (!event.limits) return totalSeconds > 0 && totalSeconds < 60;
   const inside = kmInside(event.limits, observer.latitude, observer.longitude);
-  return totalSeconds > 0 ? inside === null || inside < MARGIN_KM : inside !== null && inside > 0;
+  return totalSeconds > 0 ? inside === null || inside < MARGIN_KM : inside !== null && inside > -MARGIN_KM;
 }
 
 /** Evenly-spaced frames across the whole eclipse, for the time scrubber. */

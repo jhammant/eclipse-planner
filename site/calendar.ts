@@ -44,7 +44,8 @@ function nextDay(iso: string): string {
 
 /** `made` is the day the file was built, so the same build always writes the same bytes. */
 export function calendar(events: CalendarEvent[], made: string): string {
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hammant Labs//Eclipse planner//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+  // No METHOD line: that makes a file an invitation, which must then name an organiser.
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hammant Labs//Eclipse planner//EN', 'CALSCALE:GREGORIAN'];
   for (const e of events) {
     lines.push('BEGIN:VEVENT', `UID:${e.uid}`, `DTSTAMP:${made.replaceAll('-', '')}T000000Z`);
     if (typeof e.start === 'string') {

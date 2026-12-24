@@ -5,10 +5,12 @@
 import { timetable } from '../../../src/timetable.ts';
 import {
   calendarHrefs, clockNote, contactRows, credits, method, rootOf, safety, safetyShort, sentence, skyRecord, spot, standing,
-  adviceLink, travel, trustLinks, when, type Page, type TrustPage,
+  adviceLink, MARGINS, travel, trustLinks, when, type Page, type TrustPage,
 } from '../../blocks.ts';
-import { cite, day, mark, READ, sources } from '../../facts.ts';
+import { cite, day, mark, READ, sources, travelWarning } from '../../facts.ts';
+import { eyeRule } from '../../eyes.ts';
 import { head, toolScript, type Ctx, type Face } from '../../face.ts';
+import { beside } from '../../answer.ts';
 import type { PlaceData } from '../../model.ts';
 
 const name = 'Will I see the eclipse?';
@@ -28,7 +30,7 @@ function layout(page: Page, ctx: Ctx): string {
   return `<!doctype html>
 <html lang="en-GB"${page.kind === 'archive' ? ' data-archive' : ''}>
   <head>
-    ${head(page, plain, page.kind === 'notfound' ? `\n    <base href="${process.env.SITE_BASE ?? '/'}">` : '')}
+    ${head(page, plain)}
   </head>
   <body>
     <header class="masthead">
@@ -52,6 +54,7 @@ function front(ctx: Ctx): string {
   const s = ctx.site;
   const pagesList = (list: PlaceData[]) => list.map(p => `<a href="${p.path}">${p.name}</a>`).join(', ');
   return timetable(`${spot()}
+      ${eyeRule(true)}
       <section id="path">
         <h2>Where will it go dark?</h2>
         <div class="path-intro">
@@ -59,7 +62,7 @@ function front(ctx: Ctx): string {
           <div>
             <p>You have to be inside the band. Tarifa gets nearly five minutes of totality and Luxor gets over six.</p>
             <p><strong>99% is not dark.</strong> Granada, Seville, Tunis, Cairo and Aswan all miss totality. You’ll need eclipse glasses there from start to finish.</p>
-            <p class="notice">Parts of the path carry Foreign Office warnings. <a href="#travel">Read its pages</a> before you book.</p>
+            <p class="notice">Parts of the path carry Foreign Office warnings. <a href="#travel">Read its pages</a> before you decide.</p>
           </div>
         </div>
         <div class="table-head">
@@ -78,7 +81,7 @@ function front(ctx: Ctx): string {
           <thead><tr><th>Place</th><th>View</th><th>Local time</th><th>Sun</th><th>Clear sky</th></tr></thead>
           <tbody><!-- route --></tbody>
         </table>
-        <p class="caption">Times show the start of totality, or the deepest point of a partial eclipse. Lengths are good to a few seconds. All figures are for town centres at sea level. Select a town to check a particular spot. Worked out with ${cite(sources.engine)}.</p>
+        <p class="caption">Times show the start of totality, or the deepest point of a partial eclipse. Times are estimates. ${MARGINS} All figures are for town centres at sea level. Select a town to check a particular spot. Worked out with ${cite(sources.engine)}.</p>
         </div>
         <p class="caption">Morocco went back to GMT for good in September 2026, so its clocks are two hours behind Spain’s that day. A phone that hasn’t been updated may be an hour out there.</p>
         <p class="caption">Tripoli is marked “Edge” because NASA’s table puts the city centre about 2 km outside the path, while our sums put it just inside. We mark any spot outside NASA’s limits, or within 3 km of them, the same way. Don’t rely on seeing totality from there.</p>
@@ -108,7 +111,7 @@ function front(ctx: Ctx): string {
         <p>A page for each town: ${pagesList(s.uk)}.</p>
       </section>
       <section id="travel">
-        <h2>Before you book</h2>
+        <h2>Before you travel</h2>
         ${travel()}
         <h3>What to do when</h3>
         ${when(s, '')}
@@ -122,9 +125,11 @@ function place(p: PlaceData, ctx: Ctx): string {
   const link = (n: string) => `<a href="${ctx.site.all.find(x => x.name === n)!.slug}.html">${n}</a>`;
   const rows = contactRows(a).map(row => `<tr><th scope="row">${row.label}</th><td>${row.c.clock}</td><td>${row.c.altitude.toFixed(0)}°</td></tr>`).join('');
   return `<article>
+      ${travelWarning(p.name)}
       <div ${mark(sources.engine)}>
         <h1>The eclipse in ${p.name}, 2 August 2027</h1>
         <p class="answer" data-answer><strong>${sentence.plain(a)}</strong></p>
+        ${beside(a)}
         <table class="timetable"><caption class="sr-only">Times in ${p.name}, ${a.zoneName}</caption>
           <thead><tr><th>Moment</th><th>${a.zoneName}</th><th>Sun</th></tr></thead><tbody>${rows}</tbody></table>
       </div>
@@ -134,10 +139,10 @@ function place(p: PlaceData, ctx: Ctx): string {
       ${skyRecord(p)}
       <h2>Be reminded</h2>
       <p><a href="${cal.day}">Put the day in your calendar</a>. <a href="${cal.before}">${cal.beforeLabel}</a>. No account and no email address.</p>
-      ${p.inUK ? '' : `<h2>Before you book</h2><p>${adviceLink(p.country)}. We repeat none of it here.</p>`}
+      ${p.inUK ? '' : `<h2>Before you travel</h2><p>${adviceLink(p.country)}. It changes, so read it yourself.</p>`}
       <h2>Watch safely</h2>
       ${safetyShort(a, '../')}
-      <p><a href="../index.html#lat=${p.lat}&lng=${p.lng}&at=${encodeURIComponent(p.name)}">Check an exact spot in ${p.name}</a> for hills and buildings.</p>
+      <p><a href="../index.html#lat=${p.lat}&amp;lng=${p.lng}">Check an exact spot in ${p.name}</a> for hills and buildings.</p>
     </article>`;
 }
 

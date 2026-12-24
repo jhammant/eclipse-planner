@@ -16,12 +16,13 @@
         />
         <button type="submit" id="search-go">Check</button>
       </form>
-      <p class="privacy" id="search-privacy">Your search goes to OpenStreetMap’s address service. Leave out names and your house number: a town, street or postcode is enough. The map, height, building and weather services are sent the exact spot you check.</p>
+      <p class="privacy" id="search-privacy">Unless it’s a town from our list, your search goes to OpenStreetMap’s address service. Leave out names and your house number: a town, street or postcode is enough. The map, height, building and weather services are told which spot you check, some of them the exact spot.</p>
       <div class="finder-actions">
         <button type="button" id="use-location" class="ghost">Use my location</button>
         <button type="button" id="find-best" hidden class="ghost">Where can I see it?</button>
       </div>
       <p class="finder-hint" id="finder-hint" role="status"></p>
+      <div class="choices" id="search-choices" role="group" aria-label="Which place do you mean?" hidden></div>
     </section>
 
     <div class="layout" hidden>
@@ -48,6 +49,7 @@
           <span class="legend-note">Hills only — buildings and trees aren't in this map. Tap a
             square to check that spot properly.</span>
         </div>
+        <p class="hint" id="map-note" role="status" hidden></p>
         <p class="hint">Click anywhere to test it. The marker is draggable.</p>
       </section>
 
@@ -68,6 +70,7 @@
           <input id="time" type="range" min="0" max="120" step="1" value="60" aria-label="Time through the eclipse" />
           <output id="time-label">—</output>
         </div>
+        <p class="hint">This is a simulation. Never use it or its clock to decide when to take eclipse glasses off.</p>
 
         <div class="nearfield">
           <div class="nf-head">

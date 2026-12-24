@@ -34,7 +34,7 @@ const shares: Record<string, () => string> = {
   <path d="M60 96h1080M60 102h1080M60 560h1080" stroke="#14161a" stroke-width="1.5"/>
   ${put(b.corona(), 560, 118, 640, 430)}
   <text data-font="oldstandard-regular" x="60" y="68" font-size="34" letter-spacing="14">SECOND CONTACT</text>
-  <text data-font="oldstandard-regular" x="60" y="250" font-size="88">Your contact</text><text data-font="oldstandard-regular" x="60" y="344" font-size="88">times, to the</text><text data-font="oldstandard-regular" x="60" y="438" font-size="88">second</text>
+  <text data-font="oldstandard-regular" x="60" y="250" font-size="88">Your four</text><text data-font="oldstandard-regular" x="60" y="344" font-size="88">contact times,</text><text data-font="oldstandard-regular" x="60" y="438" font-size="88">worked out</text>
   <text data-font="oldstandard-italic" x="60" y="604" font-size="30">Local circumstances for the total eclipse of the Sun, Monday 2 August 2027</text>`),
   c: () => {
     const tarifa = at('Tarifa');

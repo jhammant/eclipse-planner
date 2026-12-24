@@ -2,7 +2,7 @@
  * Live status line: how long until the eclipse, or what is happening right now.
  *
  * On the day this is the difference between a reference page and something people
- * keep open — "starts in 3h 12m" and then "happening now, 43% covered, look east".
+ * keep open — "starts in 3h 12m" and then "happening now, 43% covered".
  */
 
 import { compassPoint, formatTime as clock, peakTime, roughCoverage, type Circumstances, type Frame } from './eclipse.ts';
@@ -57,7 +57,7 @@ export function statusAt(now: Date, circ: Circumstances, frames: Frame[], zone: 
       headline: `Starts in ${humanGap(gap)}`,
       detail: (circ.sunrise
         ? `The Sun rises at ${formatTime(begin)} with the eclipse under way`
-        : `First bite out of the Sun at ${formatTime(begin)}`) +
+        : `First bite out of the Sun at about ${formatTime(begin)}`) +
         (circ.peakAt === 'sunrise' ? ', already past its deepest.'
           : circ.peakAt ? `, most covered at sunset, ${peakTime(circ, zone)}.`
           : `, maximum at ${peakTime(circ, zone)}.`),
@@ -80,7 +80,7 @@ export function statusAt(now: Date, circ: Circumstances, frames: Frame[], zone: 
     // The nearest simulation frame can be tens of seconds away from now.
     // Never display a live signal to remove glasses.
     const covered = roughCoverage(nearest?.obscuration ?? 0);
-    const dir = nearest ? `${compassPoint(nearest.sun.azimuth)}` : '';
+    const eyes = `${nearest ? `The Sun is in the ${compassPoint(nearest.sun.azimuth)}. ` : ''}Glasses on. This line is an estimate and can’t tell you when to take them off.`;
     const finish = circ.sunset ? 'The Sun sets' : 'It finishes';
     const past = t > circ.peak.time.getTime();
 
@@ -88,8 +88,8 @@ export function statusAt(now: Date, circ: Circumstances, frames: Frame[], zone: 
       phase: 'during',
       headline: `Happening now — ${covered} covered`,
       detail: past
-        ? `Past maximum. ${finish} at ${formatTime(end)}. Look ${dir} — and only through eclipse glasses.`
-        : `Deepest at ${circ.peakAt ? 'sunset, ' : ''}${peakTime(circ, zone)}. Look ${dir} — and only through eclipse glasses.`,
+        ? `Past maximum. ${finish} at about ${formatTime(end)}. ${eyes}`
+        : `Deepest at about ${circ.peakAt ? 'sunset, ' : ''}${peakTime(circ, zone)}. ${eyes}`,
       refreshMs: 1000,
     };
   }

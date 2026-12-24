@@ -3,6 +3,7 @@
  * browser both build it with this file, so a place page and the box on the front page
  * can never say different things.
  */
+import { eyeRule } from './eyes.ts';
 import {
   clockZone, compassPoint, coverage, duration, formatTime, peakTime, roughCoverage,
   type BodyView, type Circumstances, type Frame,
@@ -46,6 +47,8 @@ export interface Answer {
   zoneName: string;
   /** Maximum, to the minute. */
   maxClock: string;
+  /** Seconds to allow either way on every clock time. */
+  margin: number;
   /** Sunrise or sunset cut the view short, and which. */
   cut: 'sunrise' | 'sunset' | null;
   first: Contact | null;
@@ -127,6 +130,7 @@ export function answerFrom(c: Circumstances, zone: string, name: string, frames:
     zone,
     zoneName: zoneName(zone, c.peak.time),
     maxClock: peakTime(c, zone),
+    margin: c.margin,
     cut: c.peakAt,
     first: contact(c.partialBegin, zone, true),
     second: contact(shown(c.totalBegin), zone, false),
@@ -141,10 +145,31 @@ export function answerFrom(c: Circumstances, zone: string, name: string, frames:
     steps: frames.length < 5 ? [] : [0, 0.25, 0.5, 0.75, 1].map(t => frames[Math.round(t * (frames.length - 1))]).map((f, i) => {
       if (i === 2) f = c.peak;
       const [x, y] = offset(f.sun, f.moon);
-      return { clock: formatTime(f.time, zone), moonX: x, moonY: y, moonR: f.moon.angularRadius / f.sun.angularRadius, fraction: i === 2 ? c.peakObscuration : f.obscuration, dark: total && (i === 2 || f.obscuration >= 1) };
+      // The deepest moment is rounded the way the answer rounds it, or the two would differ by a minute.
+      return { clock: i === 2 ? peakTime(c, zone) : formatTime(f.time, zone), moonX: x, moonY: y, moonR: f.moon.angularRadius / f.sun.angularRadius, fraction: i === 2 ? c.peakObscuration : f.obscuration, dark: total && (i === 2 || f.obscuration >= 1) };
     }),
   };
 }
+
+/** "in Tarifa", but "at this spot". */
+const where = (name: string) => `${/^(this|your) /.test(name) ? 'at' : 'in'} ${name}`;
+const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The answer in plain words, the same in every face, on every page and in the browser. A face may say more beside it, never instead. */
+export function plainAnswer(a: Answer): string {
+  if (a.kind === 'total') return `Total ${where(a.name)} for about ${a.length}, from about ${a.second!.clock} ${a.zoneName}.`;
+  if (a.kind === 'edge') return `${upper(a.name)} is on the edge of the path and may miss totality. Most covered at about ${a.maxClock} ${a.zoneName}.`;
+  return `Partial ${where(a.name)}: ${a.covered} of the Sun covered at about ${a.cut ? `${a.cut}, ` : ''}${a.maxClock} ${a.zoneName}.`;
+}
+
+/** How far to trust the clock. */
+export function estimate(a: Answer): string {
+  return `Times are estimates: allow ${a.margin} seconds either way${a.kind === 'total' && a.margin > 15 ? ', because the edge of the path is close' : ''}.`;
+}
+
+/** What stands under every answer, whoever draws it: how good the times are, and the rule about eyes. */
+export const beside = (a: Answer): string => `<p class="estimate">${estimate(a)}</p>
+    ${eyeRule(a.dark)}`;
 
 /** "tarifa" from "Tarifa", "sana-a" from "Sana’a": the name a place's page goes by. */
 export const slugOf = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

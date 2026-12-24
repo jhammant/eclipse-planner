@@ -16,7 +16,7 @@
  * single-pin answer remains the authoritative one.
  */
 
-import { preloadTiles, settleTiles } from './dem';
+import { forgetMissingTiles, preloadTiles, settleTiles } from './dem';
 import { clearance, computeHorizon, destination } from './horizon';
 
 /**
@@ -80,10 +80,12 @@ export interface ShadeScanResult {
   grid: ShadeGrid;
   /** [[west, south], [east, north]] — ready for map.fitBounds. */
   bounds: [[number, number], [number, number]];
-  /** The most open spot found, or null if the Sun is hidden everywhere. */
+  /** The most open spot found, or null if no spot could be checked at all. */
   best: { lat: number; lng: number; clearance: number; elevation: number } | null;
-  /** Share of the scanned area with the Sun clear of the skyline, 0-1. */
+  /** Share of the checked area with the Sun clear of the skyline, 0-1. */
   openFraction: number;
+  /** Share of the area we had height data for, 0-1. What wasn't checked is unknown, not hidden. */
+  checkedFraction: number;
 }
 
 export interface ShadeScanOptions {
@@ -173,7 +175,8 @@ export async function scanVisibility(
       // at its -90 initial value, which would paint the emptiest cell on the map
       // as the single most open spot. Leave it unpainted so the basemap shows
       // through: honest "we don't know" beats a confident green square.
-      if (profile.coverage < 0.6) continue;
+      // The bar is the one the written verdict uses.
+      if (profile.coverage < 0.95) continue;
 
       // Take the worst ray across the window: the whole solar disc has to be
       // clear before this spot honestly counts as sunlit.
@@ -222,6 +225,7 @@ export async function scanVisibility(
     ],
     best,
     openFraction: features.length ? open / features.length : 0,
+    checkedFraction: features.length / (rows.length * rows[0].length),
   };
 }
 
@@ -265,6 +269,7 @@ async function preloadTerrain(
     }
   }
 
+  forgetMissingTiles();
   await preloadTiles(lattice);
   await settleTiles();
 }

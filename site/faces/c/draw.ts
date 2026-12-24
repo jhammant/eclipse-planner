@@ -3,7 +3,7 @@
  * Runs at build time for the place pages and in the browser for the question box,
  * so it may use nothing but the answer.
  */
-import { litSun, slugOf, toMinute, type Answer, type Step } from '../../answer.ts';
+import { beside, litSun, slugOf, toMinute, type Answer, type Step } from '../../answer.ts';
 
 type Shape = { dark: boolean; moonX: number; moonY: number; moonR: number; fraction: number };
 
@@ -147,21 +147,22 @@ export function bill(a: Answer): string {
 /** One line under the answer, in the voice of a notice pinned up in the street. */
 export function aside(a: Answer): string {
   switch (kindOf(a)) {
-    case 'dark': return `Day ends at ${a.second!.clock} and starts again at ${a.third!.clock}. Be outside by ${toMinute(a.first!.clock)}, when the Moon takes its first bite.`;
-    case 'line': return 'The edge of the shadow runs through here. Nobody can promise which side of the street it takes. Go further in.';
+    case 'dark': return `Day ends at about ${a.second!.clock} and starts again at about ${a.third!.clock}. Be outside by ${toMinute(a.first!.clock)}, when the Moon takes its first bite.`;
+    case 'line': return 'The edge of the shadow runs through here. Nobody can promise which side of the street it takes.';
     case 'light': return `${a.covered} of the Sun is covered at ${toMinute(a.maxClock)}, and what is left still lights the street. The dark passes close by.`;
     default: return `The Moon takes ${a.about} of the Sun at ${toMinute(a.maxClock)} and gives it back. The street stays bright.`;
   }
 }
 
 /** The whole notice: on a place page it is built once, on the front page for whatever was asked. */
-export function notice(a: Answer, plain: string, r: string, listed: boolean, next = ''): string {
-  const more = listed
-    ? `<p class="next">There is a page for <a href="${r}places/${slugOf(a.name)}.html">${a.name}</a> with the morning by the clock, the sky in past years and a calendar file.</p>` : '';
+export function notice(a: Answer, plain: string, r: string, town = '', next = ''): string {
+  const more = town
+    ? `<p class="next">There is a page for <a href="${r}places/${slugOf(town)}.html">${town}</a> with the morning by the clock, the sky in past years and a calendar file.</p>` : '';
   return `<div class="notice is-${kindOf(a)}">
     <p class="bill-head">Notice to the street</p>
     <p class="bill">${bill(a)}</p>
     <p class="plain" data-answer><strong>${plain}</strong></p>
+    ${beside(a)}
     <p class="aside">${aside(a)}</p>
     ${next ? `<p class="nearest">${next}</p>` : ''}
     ${sky(a.steps)}

@@ -1,6 +1,5 @@
-import type { Answer } from '../../answer.ts';
+import type { FaceClient } from '../../face.ts';
 
 /** The working draft has no answer of its own: the planner's report says it all. */
-export function showAnswer(el: HTMLElement, _answer: Answer | null, _name: string): void {
-  el.hidden = true;
-}
+export const showAnswer: FaceClient['showAnswer'] = el => { el.hidden = true; };
+export const clearAnswer: FaceClient['clearAnswer'] = () => {};

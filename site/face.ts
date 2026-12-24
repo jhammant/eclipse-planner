@@ -2,6 +2,7 @@
 import type { Answer } from './answer.ts';
 import { EXPIRY_SCRIPT } from './facts.ts';
 import { ORIGIN, rootOf, urlOf, esc, type Page, type TrustPage } from './blocks.ts';
+import type { Place } from '../src/places.ts';
 import type { PlaceData, Site } from './model.ts';
 
 export interface Ctx {
@@ -33,15 +34,24 @@ export interface Face {
 
 /** What a face's browser part must offer: its own answer, written into the front page when a spot is checked. */
 export interface FaceClient {
-  showAnswer(el: HTMLElement, answer: Answer | null, name: string): void;
+  /**
+   * `answer` is null where there is no eclipse. Its name belongs to its coordinates and is already
+   * safe to put into markup. `town` is set only when the spot is one of our own towns.
+   */
+  showAnswer(el: HTMLElement, answer: Answer | null, town: Place | undefined): void;
+  /** Takes away the answer and the picture that came with it, before anything new is looked up. */
+  clearAnswer(el: HTMLElement): void;
 }
 
-/** Everything in <head> that is the same for every face. */
-export function head(page: Page, face: Face, extra = ''): string {
+/**
+ * Everything in <head> that is the same for every face. The page for a wrong address can be asked
+ * for at any depth, so it says where the site starts, before the first address that needs to know.
+ */
+export function head(page: Page, face: Face): string {
   const r = rootOf(page.path);
   const url = urlOf(page.path);
   const share = `${ORIGIN}/${face.id === 'plain' ? 'eclipse-2027.png' : 'share.png'}`;
-  return `<meta charset="utf-8">
+  return `<meta charset="utf-8">${page.kind === 'notfound' ? `\n    <base href="${process.env.SITE_BASE ?? '/'}">` : ''}
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>${esc(page.title)}</title>
     <meta name="description" content="${esc(page.description)}">
@@ -64,7 +74,7 @@ export function head(page: Page, face: Face, extra = ''): string {
     <link rel="manifest" href="${r}site.webmanifest" vite-ignore>
     <link rel="stylesheet" href="${r}face.css" vite-ignore>
     ${page.labels.map(l => `<script type="application/ld+json">${JSON.stringify(l).replace(/</g, '\\u003c')}</script>`).join('\n    ')}
-    <script>${EXPIRY_SCRIPT}</script>${extra}`;
+    <script>${EXPIRY_SCRIPT}</script>`;
 }
 
 /** The planner's own script, for the pages that hold it. Vite puts the built file's name in. */

@@ -5,11 +5,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { calendars } from '../site/blocks.ts';
 import { calendar } from '../site/calendar.ts';
 import { litSun } from '../site/answer.ts';
-import { EXPIRY_SCRIPT, READ } from '../site/facts.ts';
+import { eyeRule } from '../site/eyes.ts';
+import { ADVICE_READ, EXPIRY_SCRIPT, READ, stale, travelWarning, WARNINGS } from '../site/facts.ts';
+import { visible, withoutAdviceFacts } from './read.mjs';
 import { site } from '../site/model.ts';
 import { context, document, loadFace, pages, FACES } from '../site/render.ts';
 
@@ -95,11 +97,11 @@ for (const id of FACES) {
     }
   });
 
-  test(`${id}: travel advice is a link to the Foreign Office with its day, never our words`, () => {
+  test(`${id}: travel advice is a link to the Foreign Office with its day, and its warnings are dated facts`, () => {
     for (const p of all) {
-      assert.doesNotMatch(html[p.path], /essential travel only|do not travel|avoid all travel|against all (but essential )?travel/i, p.path);
+      assert.doesNotMatch(withoutAdviceFacts(html[p.path]), /essential travel only|do not travel|avoid all travel|against all (but essential )?travel/i, p.path);
     }
-    assert.match(html['places/tripoli.html'], /href="https:\/\/www\.gov\.uk\/foreign-travel-advice\/libya">[^<]+<\/a>, read 23 December 2026/);
+    assert.match(html['places/tripoli.html'], /href="https:\/\/www\.gov\.uk\/foreign-travel-advice\/libya">[^<]+<\/a>, read 24 December 2026/);
     assert.doesNotMatch(html['places/london.html'], /foreign-travel-advice/);
   });
 
@@ -119,7 +121,7 @@ for (const id of FACES) {
     const front = html['index.html'];
     const list = front.split('<ul class="advice-links">')[1].split('</ul>')[0];
 
-    assert.equal(front.match(/data-fact data-source="https:\/\/www\.gov\.uk\/foreign-travel-advice" data-read="2026-12-23" data-lasts="31" data-gone="[^"]+"/g).length, 1);
+    assert.equal(front.match(/data-fact data-source="https:\/\/www\.gov\.uk\/foreign-travel-advice" data-read="2026-12-24" data-lasts="31" data-gone="[^"]+"/g).length, 1);
     assert.equal(list.match(/href="https:\/\/www\.gov\.uk\/foreign-travel-advice\/[a-z-]+"/g).length, 12);
     assert.doesNotMatch(list, /data-fact/);
   });
@@ -141,37 +143,192 @@ for (const id of FACES) {
     assert.equal(new Set(links(page).filter(h => h.startsWith('places/'))).size, s.all.length);
   });
 
-  test(`${id}: no fact is still standing 401 days after it was read`, () => {
-    const page = html['places/tarifa.html'];
-    const facts = [...page.matchAll(/<(\w+)\b([^>]*\bdata-fact\b[^>]*)>/g)].map(m => {
-      const attrs = Object.fromEntries([...m[2].matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(a => [a[1], a[2] ?? '']));
-      return {
-        attrs, textContent: 'as written',
-        getAttribute: k => attrs[k] ?? null,
-        setAttribute: (k, v) => { attrs[k] = v; },
-        removeAttribute: k => { delete attrs[k]; },
-      };
-    });
-    const later = Date.parse(READ) + 401 * 86_400_000;
+  test(`${id}: no fact is still standing 401 days after it was read, and the rule about eyes never leaves`, () => {
+    const facts = factsOf(html['places/tarifa.html']);
 
-    vm.runInNewContext(EXPIRY_SCRIPT, { Date: { now: () => later, UTC: Date.UTC }, document: { readyState: 'complete', querySelectorAll: () => facts } });
+    expire(facts, Date.parse(ADVICE_READ) + 401 * 86_400_000);
 
     assert.ok(facts.length >= 4);
     for (const f of facts) {
       assert.notEqual(f.textContent, 'as written');
       assert.ok('data-out' in f.attrs);
       assert.equal('data-answer' in f.attrs, false);
+      assert.deepEqual(f.kept, f.keep);
     }
+    assert.ok(facts.some(f => f.keep.length), 'the answer holds the rule');
   });
 
   test(`${id}: a fact read today is left alone`, () => {
-    const fact = { attrs: { 'data-read': READ, 'data-lasts': '31' }, textContent: 'as written', getAttribute(k) { return this.attrs[k] ?? null; }, setAttribute() { throw new Error('touched'); }, removeAttribute() { throw new Error('touched'); } };
+    const facts = factsOf(html['places/tarifa.html']);
 
-    vm.runInNewContext(EXPIRY_SCRIPT, { Date: { now: () => Date.parse(READ) + 86_400_000, UTC: Date.UTC }, document: { readyState: 'complete', querySelectorAll: () => [fact] } });
+    expire(facts, Date.parse(ADVICE_READ) + 86_400_000);
 
-    assert.equal(fact.textContent, 'as written');
+    for (const f of facts) assert.equal(f.textContent, 'as written');
+  });
+
+  test(`${id}: the rule about eyes stands beside every answer and on the front page, dated by nothing`, () => {
+    for (const p of all.filter(x => x.kind === 'place')) {
+      const total = p.place.answer.kind === 'total';
+      const answer = html[p.path].slice(html[p.path].indexOf('data-answer>'));
+
+      assert.ok(answer.includes(eyeRule(total)), p.path);
+      assert.ok(answer.indexOf('class="eyes"') < 900, `${p.path}: the rule is not beside the answer`);
+      assert.ok(!html[p.path].includes(eyeRule(!total)), p.path);
+    }
+    const front = html['index.html'];
+    assert.ok(front.includes(eyeRule(true)));
+    assert.ok(front.indexOf('class="eyes"') < front.indexOf('id="safety"'), 'not only at the foot');
+    for (const page of [front, html['2026/index.html']]) {
+      const safety = page.split('id="safety"')[1].split('</section>')[0];
+      assert.match(safety, /<div data-keep>/);
+      assert.doesNotMatch(safety, /data-fact/);
+      assert.match(safety, /href="https:\/\/science\.nasa\.gov\/eclipses\/safety\/"/);
+    }
+  });
+
+  test(`${id}: nothing invites anybody to look because of a drawing, a clock or the colander`, () => {
+    for (const p of all) {
+      const said = visible(html[p.path]);
+
+      assert.doesNotMatch(said, /look up(?! (your|a) )|you can look|look (to the|east|west|north|south)|good to a few seconds|(take|come) off (at|when the (little|clock))|put the colander down/i, p.path);
+      // Taking glasses off is spoken of in the rule itself, and where something is said to be no guide to it.
+      for (const [sentence] of said.matchAll(/[^.]*\b(?:glasses|they)\b[^.]*\boff\b[^.]*\./g)) {
+        assert.match(sentence, /Only inside the path, and only while the bright Sun is completely covered|When to take your glasses off|never use (a time from this page|it or its clock)/i, `${p.path}: ${sentence}`);
+      }
+    }
+  });
+
+  test(`${id}: every time is called an estimate, with a margin`, () => {
+    for (const p of all.filter(x => x.kind === 'place')) {
+      assert.ok(html[p.path].includes(`Times are estimates: allow ${p.place.answer.margin} seconds either way`), p.path);
+    }
+    assert.equal(town('Sana’a').answer.margin, 30);
+    assert.match(visible(html['index.html']), /Allow 15 seconds either way, and 30 within 50 km of the edge/);
+  });
+
+  test(`${id}: where the Foreign Office advises against going, the page says that first`, () => {
+    for (const name of Object.keys(WARNINGS)) {
+      const page = html[`places/${town(name).slug}.html`];
+      const main = visible(page.split('<main>')[1]);
+
+      assert.ok(main.startsWith(WARNINGS[name].words), main.slice(0, 120));
+      assert.match(page, /class="warning" data-fact data-source="https:\/\/www\.gov\.uk\/foreign-travel-advice\/[a-z-]+" data-read="2026-12-24" data-lasts="31" data-gone="/);
+    }
+    for (const p of s.all.filter(x => !WARNINGS[x.name])) assert.doesNotMatch(html[p.path], /class="warning"/, p.name);
+  });
+
+  test(`${id}: nobody is told to book anything, or sent to a town under a warning`, () => {
+    for (const p of all) {
+      assert.doesNotMatch(visible(html[p.path]), /\bbook\b/i, p.path);
+      const near = html[p.path].match(/nearest town on our list that goes dark is <a[^>]*>([^<]+)/)?.[1];
+      assert.ok(!near || !WARNINGS[near], `${p.path} points to ${near}`);
+    }
+  });
+
+  test(`${id}: the 2026 page names its own day at the top`, { skip: id === 'plain' }, () => {
+    const top = visible(html['2026/index.html'].split('<header')[1].split('</header>')[0]);
+
+    assert.match(top, /12 August 2026/);
+    assert.doesNotMatch(top, /2027/);
+  });
+
+  test(`${id}: the page for a wrong address says where the site starts before any address that needs to know`, () => {
+    const page = html['404.html'];
+
+    assert.ok(page.indexOf('<base href="/">') < page.search(/\b(href|src)="(?!\/")/));
+    assert.equal(page.match(/<base/g).length, 1);
   });
 }
+
+/** The dated facts of a page, with just enough of an element for the expiry script. */
+function factsOf(page) {
+  return [...page.matchAll(/<(\w+)\b([^>]*\bdata-fact\b[^>]*)>/g)].map(m => {
+    const attrs = Object.fromEntries([...m[2].matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(a => [a[1], a[2] ?? '']));
+    const inside = page.slice(m.index, page.indexOf(m[1] === 'div' ? '\n      </div>' : `</${m[1]}>`, m.index));
+    const kept = [];
+    return {
+      attrs, textContent: 'as written', kept, keep: inside.match(/<p class="eyes" data-keep>/g) ?? [],
+      getAttribute: k => attrs[k] ?? null,
+      setAttribute: (k, v) => { attrs[k] = v; },
+      removeAttribute: k => { delete attrs[k]; },
+      querySelectorAll() { return this.keep; },
+      appendChild: child => kept.push(child),
+    };
+  });
+}
+
+/** Run the page's own expiry script as if it were `now`. */
+function expire(facts, now) {
+  vm.runInNewContext(EXPIRY_SCRIPT, {
+    Date: { now: () => now, UTC: Date.UTC }, setInterval() {},
+    document: { readyState: 'complete', querySelectorAll: () => facts.filter(f => !('data-out' in f.attrs)), addEventListener() {} },
+  });
+}
+
+test('a page left open lets go of a fact when its time comes', () => {
+  const facts = factsOf('<p data-fact data-source="x" data-read="2026-12-24" data-lasts="31">');
+  const later = [];
+  const clock = { now: Date.parse('2026-12-24') };
+  vm.runInNewContext(EXPIRY_SCRIPT, {
+    Date: { now: () => clock.now, UTC: Date.UTC }, setInterval: f => later.push(f),
+    document: { readyState: 'complete', querySelectorAll: () => facts, addEventListener() {} },
+  });
+  assert.equal(facts[0].textContent, 'as written');
+
+  clock.now += 32 * 86_400_000;
+  later[0]();
+
+  assert.match(facts[0].textContent, /We last read this on 24 December 2026/);
+});
+
+test('a warning too old to repeat turns into a request to read the page itself', () => {
+  const late = Date.parse(ADVICE_READ) + 32 * 86_400_000;
+
+  assert.match(travelWarning('Sana’a', Date.parse(ADVICE_READ)), /advises against all travel to Yemen/);
+  assert.doesNotMatch(travelWarning('Sana’a', late), /advises against/);
+  assert.match(travelWarning('Sana’a', late), /gov\.uk\/foreign-travel-advice\/yemen/);
+  assert.equal(travelWarning('Tarifa'), '');
+});
+
+test('the release check knows which readings are too old', () => {
+  assert.deepEqual(stale(Date.parse(ADVICE_READ)), []);
+  const january = stale(Date.parse('2027-01-28')).map(x => x.url);
+
+  assert.ok(january.includes('https://www.gov.uk/foreign-travel-advice/yemen'));
+  assert.ok(!january.some(url => url.includes('nasa.gov')));
+});
+
+test('Privacy names every service the code calls, how exactly, and the counter only when it is on', () => {
+  const face = loadFace('a');
+  const privacy = counts => { const ctx = context(face, counts); return visible(document(face, pages(face, ctx).find(p => p.path === 'privacy.html'), ctx)); };
+  const code = ['dem', 'buildings', 'weather', 'main'].map(f => readFileSync(`src/${f}.ts`, 'utf8')).join('\n');
+  const hosts = [...new Set([...code.matchAll(/https:\/\/([\w.-]+)\/(?!terrain-tiles)/g)].map(m => m[1]))].sort();
+  const named = {
+    'api.open-meteo.com': 'Open-Meteo', 'nominatim.openstreetmap.org': 'Nominatim', 'overpass-api.de': 'overpass-api.de',
+    'overpass.kumi.systems': 'overpass.kumi.systems', 's3.amazonaws.com': 'AWS Terrain Tiles', 'tiles.openfreemap.org': 'OpenFreeMap', 'registry.opendata.aws': 'AWS Terrain Tiles',
+  };
+
+  for (const host of hosts) assert.ok(named[host] && privacy(false).includes(named[host]), `${host} is not on the Privacy page`);
+  assert.match(privacy(false), /a town from our list included, your browser then asks these services/);
+  assert.match(privacy(false), /coordinates, to about 10 metres/);
+  assert.match(privacy(false), /coordinates, to about 1 kilometre/);
+  assert.match(readFileSync('src/buildings.ts', 'utf8'), /lat\.toFixed\(4\)\},\$\{lng\.toFixed\(4\)\}\);\n/);
+  assert.match(readFileSync('src/weather.ts', 'utf8'), /lat\.toFixed\(2\), longitude: lng\.toFixed\(2\)/);
+  assert.match(privacy(false), /counts nothing/);
+  assert.doesNotMatch(privacy(false), /PostHog/);
+  assert.match(privacy(true), /PostHog, at eu\.i\.posthog\.com/);
+  assert.doesNotMatch(privacy(true), /counts nothing|fetched from anybody else/);
+});
+
+test('the built counter and the built Privacy page say the same', { skip: !existsSync('dist/privacy.html') }, () => {
+  const bundle = readFileSync('dist/index.html', 'utf8').match(/assets\/main-[\w-]+\.js/)[0];
+  const counts = /\/i\/v0\/e\//.test(readFileSync(`dist/${bundle}`, 'utf8'));
+
+  assert.equal(/PostHog/.test(readFileSync('dist/privacy.html', 'utf8')), counts);
+  // Vite's .env files would switch on one and not the other.
+  assert.match(readFileSync('vite.config.ts', 'utf8'), /envDir: false/);
+  assert.doesNotMatch(readFileSync('src/analytics.ts', 'utf8'), /import\.meta\.env/);
+});
 
 test('each face draws the answer in its own way, from the same figures', () => {
   const [tarifa, london] = ['places/tarifa.html', 'places/london.html'];
@@ -183,7 +340,7 @@ test('each face draws the answer in its own way, from the same figures', () => {
   assert.match(built.c.html[tarifa], /class="street is-night"/);
   assert.match(built.c.html[london], /class="street is-day"/);
   for (const id of ['plain', 'a', 'b', 'c']) {
-    assert.ok(built[id].html[tarifa].includes('Total in Tarifa for 4 min 41 s, from 10:44:59 CEST.'), id);
+    assert.ok(built[id].html[tarifa].includes('Total in Tarifa for about 4 min 41 s, from about 10:44:59 CEST.'), id);
   }
 });
 
@@ -207,11 +364,10 @@ test('the lit part of the Sun: nothing when it is dark, the whole disc when the 
 });
 
 test('the five moments of a place run in order, with the deepest in the middle', () => {
-  for (const name of ['Tarifa', 'London', 'Luxor']) {
-    const a = town(name).answer;
+  for (const { name, answer: a } of s.all) {
 
     assert.equal(a.steps.length, 5);
-    assert.equal(a.steps[2].clock, a.maxClock.slice(0, 5), name);
+    assert.equal(a.steps[2].clock, a.maxClock, name);
     assert.equal(a.steps[2].dark, a.dark, name);
     assert.deepEqual([...a.steps].map(x => x.clock).sort(), a.steps.map(x => x.clock), name);
   }
@@ -239,8 +395,20 @@ test('calendar files: one for the day and one for booking, for every place', () 
     }
   }
   assert.match(all['calendar/tarifa.ics'], /DTSTART:20270802T074048Z/);
-  assert.match(all['calendar/tarifa.ics'], /SUMMARY:Total eclipse in Tarifa: dark at 10:44:59 for 4 min 41 s/);
+  assert.match(all['calendar/tarifa.ics'], /SUMMARY:Total eclipse in Tarifa: about 4 min 41 s from about 10:44:59/);
   assert.match(all['calendar/granada-before.ics'], /DTSTART;VALUE=DATE:20270202/);
+  const flat = body => body.replace(/\r\n /g, '').replace(/\\,/g, ',');
+  for (const [path, body] of Object.entries(all)) {
+    assert.doesNotMatch(body, /METHOD:/, path);
+    assert.doesNotMatch(flat(body), /\bbook\b/i, path);
+    assert.ok(flat(body).includes('https://science.nasa.gov/eclipses/safety/'), path);
+  }
+  for (const p of s.route) {
+    const before = flat(all[`calendar/${p.slug}-before.ics`]);
+    assert.match(before, /SUMMARY:Check travel advice and decide where to watch\r\n/, p.name);
+    assert.match(before, /https:\/\/www\.gov\.uk\/foreign-travel-advice\/[a-z-]+/, p.name);
+    assert.match(flat(all[`calendar/${p.slug}.ics`]), /Never decide by a colander, a clock or this page/, p.name);
+  }
 });
 
 test('a calendar file escapes commas and folds long lines', () => {

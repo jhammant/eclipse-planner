@@ -8,6 +8,8 @@
  * decode them client-side in a canvas without a proxy or an API key.
  */
 
+import { LIMITS_MS, within } from './within.ts';
+
 const TILE_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 const TILE_SIZE = 256;
 
@@ -42,9 +44,12 @@ async function loadTile(z: number, x: number, y: number): Promise<Tile | null> {
       // fetch + createImageBitmap rather than an <img>: the DOM image pipeline is
       // throttled hard in background tabs, which would stall the whole horizon
       // calculation if the user switched away mid-computation.
-      const res = await fetch(tileUrl(z, x, y));
-      if (!res.ok) return null;
-      const bitmap = await createImageBitmap(await res.blob());
+      const blob = await within(LIMITS_MS.terrain, async (signal) => {
+        const res = await fetch(tileUrl(z, x, y), { signal });
+        if (!res.ok) throw new Error('No terrain tile');
+        return res.blob();
+      });
+      const bitmap = await createImageBitmap(blob);
 
       const canvas = new OffscreenCanvas(TILE_SIZE, TILE_SIZE);
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -150,6 +155,18 @@ function syncTile(z: number, x: number, y: number): Tile | null {
   // Tiles are resolved by preloadTiles before sampling; record on first touch.
   void pending.then((t) => resolved.set(key, t));
   return resolved.get(key) ?? null;
+}
+
+/**
+ * Let tiles that didn't arrive be asked for again. Called once for each new check and never in
+ * between, or one missing tile would be requested again for every spot of a scan.
+ */
+export function forgetMissingTiles(): void {
+  for (const [key, tile] of resolved) {
+    if (tile) continue;
+    resolved.delete(key);
+    cache.delete(key);
+  }
 }
 
 /** Await all in-flight tile loads and populate the synchronous lookup table. */

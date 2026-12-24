@@ -176,3 +176,6 @@ summary { cursor: pointer; color: var(--accent); font-weight: bold; }
   #uk .timetable { font-size: clamp(0.7rem, 3.35vw, 1rem); }
   #uk .timetable th:last-child { width: 15%; }
 }
+
+.eyes, .warning { border-left: 5px solid currentColor; padding: 8px 12px; max-width: 65ch; }
+.choices button { display: block; width: 100%; max-width: 420px; text-align: left; margin: 0 0 6px; }

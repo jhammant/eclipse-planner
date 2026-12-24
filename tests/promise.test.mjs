@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as sky from '../src/eclipse.ts';
 import { openPage } from './page.mjs';
+import { visible } from './read.mjs';
 
 const page = await openPage();
 /** Pixels of Sun left showing beside the Moon. None or less is full cover. */
@@ -58,9 +59,12 @@ for (const [name, lat, lng] of edges) {
       assert.ok(texts.some(text => said.test(text)), String(said));
     }
     assert.ok(texts.some(text => text.includes('>99.9%')), 'the deepest moment was reached');
+    // Read as a visitor reads it: the coordinates inside a drawing promise nothing.
     // 100° is a compass bearing, and the scan button counts its own progress up to 100%.
-    const full = texts.filter(text => !text.startsWith('Scanning…')).flatMap(text => text.match(/.{0,40}100(?![.\d]*°).{0,20}/g) ?? []);
+    const full = texts.map(visible).filter(text => !text.startsWith('Scanning…')).flatMap(text => text.match(/.{0,40}100(?![.\d]*°).{0,20}/g) ?? []);
     assert.deepEqual([...new Set(full)], []);
+    // The face's own picture keeps its rim of Sun too, wherever it draws one.
+    assert.ok(!texts.some(text => /class="(shadow|punched|street)[^"]*(is-dark|is-night)/.test(text)));
     assert.ok(discs.length > 500);
     assert.ok(Math.min(...discs.map(rim)) > 0.99, 'a rim of Sun stays in the picture');
   });

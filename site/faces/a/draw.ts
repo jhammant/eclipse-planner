@@ -3,7 +3,7 @@
  * It runs at build time for the place pages and in the browser for the question box,
  * so it may use nothing but the answer.
  */
-import { litSun, longLength, slugOf, toMinute, type Answer, type Step } from '../../answer.ts';
+import { beside, litSun, longLength, slugOf, toMinute, type Answer, type Step } from '../../answer.ts';
 
 type Shape = { dark: boolean; moonX: number; moonY: number; moonR: number; fraction: number };
 
@@ -146,20 +146,21 @@ export function figure(a: Answer): string {
 /** One line beside the answer, never in place of it. */
 export function aside(a: Answer): string {
   switch (kindOf(a)) {
-    case 'dark': return `Dark for ${longLength(a.seconds)}. When the little suns on the ground go out, put the colander down and look up.`;
-    case 'edge': return 'We can’t promise the dark here. Go further into the path, where the colander has no doubts.';
+    case 'dark': return `Dark for about ${longLength(a.seconds)}. The little suns on the ground go out while the Sun is covered. The colander shows you that. It can’t tell you when to look.`;
+    case 'edge': return 'We can’t promise the dark here. Only further inside the path does the colander have no doubts.';
     case 'nearly': return `${a.covered} is not dark. The little suns thin to slivers and then fatten again. Glasses on the whole time.`;
     default: return `Hold a colander over the pavement at ${toMinute(a.maxClock)} and every hole throws a Sun with a bite out of it.`;
   }
 }
 
-/** The whole answer block: on a place page it is built once, on the front page for whatever was asked. */
-export function answerBlock(a: Answer, plain: string, r: string, listed: boolean, next = ''): string {
-  const more = listed
-    ? `<p class="next"><a href="${r}places/${slugOf(a.name)}.html">${a.name}’s own page</a> has the times, the sky in past years and a calendar file.</p>` : '';
+/** The whole answer block: on a place page it is built once, on the front page for whatever was asked. `town` is one of ours, with a page to link to. */
+export function answerBlock(a: Answer, plain: string, r: string, town = '', next = ''): string {
+  const more = town
+    ? `<p class="next"><a href="${r}places/${slugOf(town)}.html">${town}’s own page</a> has the times, the sky in past years and a calendar file.</p>` : '';
   return `<div class="answer is-${kindOf(a)}">
     <div class="figure">${figure(a)}</div>
     <p class="plain" data-answer><strong>${plain}</strong></p>
+    ${beside(a)}
     <p class="aside">${aside(a)}</p>
     ${next ? `<p class="nearest">${next}</p>` : ''}
     ${moments(a.steps)}

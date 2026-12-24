@@ -4,10 +4,11 @@
  * where on the Sun's rim each contact happens.
  */
 import {
-  adviceLink, calendarHrefs, nearestLine, clockNote, credits, method, rootOf, safety, safetyShort, sentence, skyRecord, spot, standing,
+  adviceLink, calendarHrefs, nearestLine, clockNote, credits, method, rootOf, MARGINS, safety, safetyShort, sentence, skyRecord, spot, standing,
   travel, trustLinks, when, type Page, type TrustPage,
 } from '../../blocks.ts';
-import { cite, mark, sources } from '../../facts.ts';
+import { eyeRule } from '../../eyes.ts';
+import { cite, mark, sources, travelWarning } from '../../facts.ts';
 import { head, toolScript, type Ctx, type Face } from '../../face.ts';
 import type { PlaceData } from '../../model.ts';
 import { corona, entry, kindOf, shortLength, small } from './draw.ts';
@@ -34,12 +35,12 @@ function layout(page: Page, ctx: Ctx): string {
   return `<!doctype html>
 <html lang="en-GB"${page.kind === 'archive' ? ' data-archive' : ''}>
   <head>
-    ${head(page, face, page.kind === 'notfound' ? `\n    <base href="${process.env.SITE_BASE ?? '/'}">` : '')}
+    ${head(page, face)}
   </head>
   <body class="is-${page.kind}">
     <header class="top">
       ${title}
-      <p class="sub">Local circumstances for the total eclipse of the Sun, Monday 2 August 2027</p>
+      <p class="sub">Local circumstances for the total eclipse of the Sun, ${page.kind === 'archive' ? 'Wednesday 12 August 2026' : 'Monday 2 August 2027'}</p>
     </header>
     <main>
       ${page.main}
@@ -76,7 +77,7 @@ function front(ctx: Ctx): string {
   return `<section class="ask">
         <div class="ask-words">
           <h1>${face.promise}</h1>
-          <p class="lede">Enter a town or a postcode. You get the four contacts on the local clock, the Sun’s height and bearing at each, and where on its rim to watch.</p>
+          <p class="lede">Enter a town or a postcode. You get the four contacts on the local clock, the Sun’s height and bearing at each, and where on its rim it falls.</p>
           ${spot({ placeholder: 'Town or postcode', button: 'Compute' })}
         </div>
         <figure class="plate-fig">
@@ -84,6 +85,8 @@ function front(ctx: Ctx): string {
           <figcaption><span class="plate-no">Plate I.</span> The corona, drawn by rule. Nobody knows its true shape before the day. The bead is second contact.</figcaption>
         </figure>
       </section>
+
+      ${eyeRule(true)}
 
       <section id="elements" class="ruled">
         <h2>Elements</h2>
@@ -108,7 +111,7 @@ function front(ctx: Ctx): string {
       ${routeRows}
           </tbody>
         </table></div>
-        <p class="source">Computed with ${cite(sources.engine)} and tested against ${cite(sources.path)}. Good to a few seconds. Cloud: ${cite(sources.cloud)}.</p>
+        <p class="source">Computed with ${cite(sources.engine)} and tested against ${cite(sources.path)}. ${MARGINS} Cloud: ${cite(sources.cloud)}.</p>
         </div>
       </section>
 
@@ -160,10 +163,11 @@ function place(p: PlaceData, ctx: Ctx): string {
   const i = list.indexOf(p);
   const [before, after] = [list[i - 1], list[i + 1]];
   return `<article class="place is-${kindOf(a)}">
+      ${travelWarning(p.name)}
       <div ${mark(sources.engine)}>
         <h1>${p.name}</h1>
         <p class="where">${p.inUK ? 'United Kingdom' : p.country}. ${position(p)}.</p>
-        ${entry(a, sentence.plain(a), '../', false, nearestLine(p, link))}
+        ${entry(a, sentence.plain(a), '../', '', nearestLine(p, link))}
         <dl class="figures">
           <div><dt>Magnitude</dt><dd>${a.magnitude.toFixed(3)}</dd></div>
           <div><dt>Obscuration</dt><dd>${a.covered}</dd></div>
@@ -187,12 +191,12 @@ function place(p: PlaceData, ctx: Ctx): string {
       <section class="ruled">
         <h2>Diary</h2>
         <p><a class="button" href="${cal.day}">The contacts, as a calendar file</a> <a class="button" href="${cal.before}">${cal.beforeLabel}</a></p>
-        <p class="source">Plain files with the clock for ${p.name} inside. No account and no email address.${p.inUK ? '' : ' The booking day is our suggestion, six months before. Nobody publishes one.'}</p>
+        <p class="source">Plain files with the clock for ${p.name} inside. No account and no email address.${p.inUK ? '' : ' The day to decide by is our suggestion, six months before. Nobody publishes one.'}</p>
       </section>
 
       ${p.inUK ? '' : `<section class="ruled">
         <h2>Travel</h2>
-        <p>${adviceLink(p.country)}. We repeat none of it.</p>
+        <p>${adviceLink(p.country)}. It changes: read it yourself.</p>
       </section>`}
 
       <section class="ruled">
@@ -200,7 +204,7 @@ function place(p: PlaceData, ctx: Ctx): string {
         ${safetyShort(a, '../')}
       </section>
 
-      <p class="exact"><a href="../index.html#lat=${p.lat}&amp;lng=${p.lng}&amp;at=${encodeURIComponent(p.name)}">Compute for your own tripod in ${p.name}</a>: the horizon from the terrain, with buildings.</p>
+      <p class="exact"><a href="../index.html#lat=${p.lat}&amp;lng=${p.lng}">Compute for your own tripod in ${p.name}</a>: the horizon from the terrain, with buildings.</p>
       <nav class="along" aria-label="Other entries">
         ${before ? `<a href="${before.slug}.html">Preceding: ${before.name}</a>` : '<span></span>'}
         <a href="../index.html#path">The tables</a>
@@ -211,8 +215,8 @@ function place(p: PlaceData, ctx: Ctx): string {
 
 const face: Face = {
   id: 'b', name,
-  promise: 'Your contact times, to the second',
-  description: 'Local circumstances for the total solar eclipse of 2 August 2027: the four contacts on the local clock, the Sun’s height and where on its rim to watch.',
+  promise: 'Your four contact times, worked out',
+  description: 'Local circumstances for the total solar eclipse of 2 August 2027: the four contacts on the local clock, the Sun’s height and where on its rim each one falls.',
   theme: ['#eceeed', '#121418'],
   layout, front, place,
   placeTitle: p => {

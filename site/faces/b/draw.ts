@@ -3,7 +3,7 @@
  * Runs at build time for the place pages and in the browser for the question box,
  * so it may use nothing but the answer.
  */
-import { litSun, slugOf, type Answer, type Contact } from '../../answer.ts';
+import { beside, litSun, slugOf, type Answer, type Contact } from '../../answer.ts';
 
 const at = (angle: number, r: number): [number, number] => [r * Math.sin((angle * Math.PI) / 180), -r * Math.cos((angle * Math.PI) / 180)];
 const n = (v: number) => v.toFixed(1);
@@ -101,18 +101,19 @@ export const kindOf = (a: Answer) => (a.kind === 'total' ? 'total' : a.kind === 
 /** One dry line beside the answer. */
 export function aside(a: Answer): string {
   switch (kindOf(a)) {
-    case 'total': return `Second contact ${a.second!.clock}. Totality ${shortLength(a.seconds)}. The last bead goes at ${a.second!.hour} o’clock on the rim and the first comes back at ${a.third!.hour} o’clock.`;
-    case 'edge': return 'Within 3 km of NASA’s limit. We promise no second contact here. Move in.';
+    case 'total': return `Second contact about ${a.second!.clock}. Totality about ${shortLength(a.seconds)}. The last bead goes at ${a.second!.hour} o’clock on the rim and the first comes back at ${a.third!.hour} o’clock.`;
+    case 'edge': return 'Within 3 km of NASA’s limit. We promise no second contact here.';
     case 'near': return `Magnitude ${a.magnitude.toFixed(3)}. No second contact and no corona. The filters stay on.`;
     default: return `Magnitude ${a.magnitude.toFixed(3)}, ${a.covered} by area. A partial eclipse. The filters stay on.`;
   }
 }
 
 /** The whole entry for a place: the answer, the disc, the table. */
-export function entry(a: Answer, plain: string, r: string, listed: boolean, next = ''): string {
-  const more = listed ? `<p class="next">The full entry for <a href="${r}places/${slugOf(a.name)}.html">${a.name}</a> has the sky in past years, the distance from the limit and a calendar file.</p>` : '';
+export function entry(a: Answer, plain: string, r: string, town = '', next = ''): string {
+  const more = town ? `<p class="next">The full entry for <a href="${r}places/${slugOf(town)}.html">${town}</a> has the sky in past years, the distance from the limit and a calendar file.</p>` : '';
   return `<div class="entry is-${kindOf(a)}">
     <p class="plain" data-answer><strong>${plain}</strong></p>
+    ${beside(a)}
     <p class="aside">${aside(a)}</p>
     ${next ? `<p class="nearest">${next}</p>` : ''}
     <div class="circ">

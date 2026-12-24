@@ -11,6 +11,7 @@
  * are merged into the horizon profile.
  */
 
+import { LIMITS_MS, within } from './within.ts';
 import { preloadTiles, sampleElevation, settleTiles } from './dem';
 
 const OVERPASS_ENDPOINTS = [
@@ -59,11 +60,12 @@ function parseHeight(tags: Record<string, string> | undefined): number {
   return DEFAULT_HEIGHT_M;
 }
 
+/** Four decimals are about 10 metres: enough to find what stands within 1.5 km, and no more than that. */
 function overpassQuery(lat: number, lng: number, radius: number): string {
   return `[out:json][timeout:20];
 (
-  way["building"](around:${radius},${lat.toFixed(6)},${lng.toFixed(6)});
-  relation["building"]["type"="multipolygon"](around:${radius},${lat.toFixed(6)},${lng.toFixed(6)});
+  way["building"](around:${radius},${lat.toFixed(4)},${lng.toFixed(4)});
+  relation["building"]["type"="multipolygon"](around:${radius},${lat.toFixed(4)},${lng.toFixed(4)});
 );
 out geom;`;
 }
@@ -89,17 +91,11 @@ export async function fetchBuildings(
 
     for (const endpoint of OVERPASS_ENDPOINTS) {
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 20000);
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          body,
-          signal: controller.signal,
+        const data = await within(LIMITS_MS.buildings, async (signal) => {
+          const res = await fetch(endpoint, { method: 'POST', body, signal });
+          if (!res.ok) throw new Error('No building data');
+          return res.json();
         });
-        if (!res.ok) { clearTimeout(timer); continue; }
-
-        const data = await res.json();
-        clearTimeout(timer);
         const out: BuildingRing[] = [];
 
         for (const el of data.elements ?? []) {

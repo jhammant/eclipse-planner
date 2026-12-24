@@ -18,8 +18,11 @@
  * with no analytics at all.
  */
 
-const KEY = import.meta.env.VITE_POSTHOG_KEY as string | undefined;
-const HOST = (import.meta.env.VITE_POSTHOG_HOST as string | undefined) ?? 'https://eu.i.posthog.com';
+/** Written in by vite.config.ts from site/counter.ts, the setting the Privacy page is written from too. */
+declare const __COUNTER_KEY__: string;
+declare const __COUNTER_HOST__: string;
+const KEY = __COUNTER_KEY__;
+const HOST = __COUNTER_HOST__;
 
 /** Events we are willing to record. A closed set, so nothing leaks by accident. */
 export type Event =

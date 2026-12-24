@@ -6,6 +6,22 @@
 import { readdirSync } from 'node:fs';
 import { mock } from 'node:test';
 
+/** What each outside service answers. A test may replace any of them. */
+const empty = () => new Response(JSON.stringify({ elements: [] }));
+export const services = {
+  's3.amazonaws.com': () => new Response('tile'),
+  'api.open-meteo.com': () => new Response(JSON.stringify({ hourly: { time: ['2027-08-02T09:00'], cloud_cover: [40] } })),
+  'nominatim.openstreetmap.org': () => new Response('[]'),
+  'overpass-api.de': empty,
+  'overpass.kumi.systems': empty,
+};
+/** A service that takes the call and never answers. */
+export const silence = () => new Promise(() => {});
+/** Every address the page asked for. */
+export const asked = [];
+/** The page's own time limits run this many times faster, so a test of them needn't last as long. */
+export const clock = { haste: 1 };
+
 const written = [];
 const circles = [];
 const wait = () => new Promise(resolve => setImmediate(resolve));
@@ -64,7 +80,7 @@ function paint(at = performance.now()) {
 export async function openPage() {
   mock.timers.enable({ apis: ['Date'], now: new Date('2027-08-01T12:00Z') });
   $('#zoom').value = '36';
-  const location = { hash: '', hostname: 'planner.test', pathname: '/', get href() { return 'https://planner.test/' + this.hash; } };
+  const location = { hash: '', search: '', hostname: 'planner.test', pathname: '/', get href() { return 'https://planner.test/' + this.hash; } };
   const globals = {
     location,
     history: { replaceState: (_, __, url) => { location.hash = url; } },
@@ -99,11 +115,10 @@ export async function openPage() {
       stop() { this.ondataavailable({ data: new Blob(['film']) }); this.onstop(); }
     },
     fetch: async url => {
-      const { hostname } = new URL(url);
-      const body = hostname === 's3.amazonaws.com' ? 'tile'
-        : hostname === 'api.open-meteo.com' ? JSON.stringify({ hourly: { time: ['2027-08-02T09:00'], cloud_cover: [40] } })
-        : JSON.stringify({ elements: [] });
-      return new Response(body);
+      asked.push(String(url));
+      const service = services[new URL(url).hostname];
+      if (!service) throw new Error('No such service: ' + url);
+      return service(url);
     },
   };
   for (const [name, value] of Object.entries(globals)) {
@@ -111,7 +126,7 @@ export async function openPage() {
   }
   // The page clears up a saved video ten seconds later. The test run needn't wait for that.
   const later = setTimeout;
-  globalThis.setTimeout = (f, ms, ...rest) => (ms >= 10_000 ? later(f, ms, ...rest).unref() : later(f, ms, ...rest));
+  globalThis.setTimeout = (f, ms, ...rest) => (ms >= 10_000 ? (clock.haste > 1 ? later(f, ms / clock.haste, ...rest) : later(f, ms, ...rest).unref()) : later(f, ms, ...rest));
   const main = readdirSync('dist/assets').find(name => /^main-.*\.js$/.test(name));
   await import(new URL('../dist/assets/' + main, import.meta.url));
 
@@ -130,6 +145,32 @@ export async function openPage() {
       for (let i = 0; !/No buildings mapped/.test(page.report()); i++) {
         if (i > 5000) throw new Error('No answer for ' + location.hash + ': ' + page.report());
         await wait();
+      }
+      paint();
+    },
+    /** Type into the box and press Check. */
+    async search(text) {
+      $('#place-search').value = text;
+      await $('#search-form').fire('submit');
+    },
+    /** The places on offer, and pressing one of them. */
+    choices: () => ($('#search-choices').hidden ? [] : [...$('#search-choices').innerHTML.matchAll(/<button[^>]*>([^<]*)/g)].map(m => m[1])),
+    choose: i => $('#search-choices').fire('click', { target: { dataset: { choice: String(i) } } }),
+    press: (selector, dataset) => $(selector).fire('click', { target: { dataset } }),
+    answer: () => $('#face-answer').innerHTML,
+    picture: () => $('#hero-shadow').innerHTML,
+    hint: () => $('#finder-hint').textContent,
+    panels: () => !$('.layout').hidden,
+    address: () => location.hash,
+    open(hash) {
+      location.hash = hash;
+      for (const f of windowEvents.hashchange) f();
+    },
+    async until(ready, what) {
+      const start = performance.now();
+      while (!ready()) {
+        if (performance.now() - start > 8000) throw new Error('Waited in vain for ' + what);
+        await new Promise(resolve => later(resolve, 5));
       }
       paint();
     },

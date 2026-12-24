@@ -3,6 +3,7 @@ import { circumstances, current, kmInside, observerAt, timeline } from '../src/e
 import { route, uk, type Place } from '../src/places.ts';
 import cloud from '../src/cloud.json' with { type: 'json' };
 import limits from '../src/limits.json' with { type: 'json' };
+import { WARNINGS } from './facts.ts';
 import { answerFrom, slugOf, type Answer } from './answer.ts';
 
 export interface PlaceData extends Place {
@@ -71,7 +72,8 @@ export function site(): Site {
   if (made) return made;
   const first = route.map(place => ({ place, c: circumstances(observerAt(place.lat, place.lng, 0))! }))
     .map(({ place, c }) => ({ place, answer: answerFrom(c, place.zone, place.name) }));
-  const totals = first.filter(t => t.answer.kind === 'total');
+  // Nobody is pointed to a town the Foreign Office advises against, however near it is.
+  const totals = first.filter(t => t.answer.kind === 'total' && !WARNINGS[t.place.name]);
   const onRoute = route.map(p => build(p, false, totals));
   const inUK = uk.map(p => build(p, true, totals));
   made = {

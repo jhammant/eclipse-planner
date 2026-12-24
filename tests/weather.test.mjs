@@ -76,8 +76,13 @@ test('short-range forecast uses the contact window in UTC, not a fixed evening',
   const now = t.mock.method(Date, 'now', () => Date.parse('2027-01-01'));
   const forecast = () => fetchCloudForecast(points[0].lat, points[0].lng, current.date, c);
 
-  assert.equal(await forecast(), null);
+  assert.equal(await forecast(), 'not-now');
+  // The page and the calendar files name 27 July, so the whole of that day counts, not just its afternoon.
+  now.mock.mockImplementation(() => Date.parse('2027-07-26T23:59Z'));
+  assert.equal(await forecast(), 'not-now');
   assert.equal(request.mock.callCount(), 0);
+  now.mock.mockImplementation(() => Date.parse('2027-07-27T00:00Z'));
+  assert.ok(Array.isArray(await forecast()));
   now.mock.mockImplementation(() => Date.parse('2027-08-01'));
   const rows = await forecast();
 
@@ -85,6 +90,10 @@ test('short-range forecast uses the contact window in UTC, not a fixed evening',
   const params = new URL(request.mock.calls[0].arguments[0]).searchParams;
   assert.equal(params.get('timezone'), 'GMT');
   assert.equal(params.get('start_date'), current.date);
+  // About a kilometre: no forecast is finer, and it isn't anybody's front door.
+  assert.equal(params.get('latitude'), points[0].lat.toFixed(2));
+  request.mock.mockImplementation(async () => { throw new Error('offline'); });
+  assert.equal(await forecast(), 'failed');
 });
 
 test('timetable enables sorting only with a complete record and shows the sample size', async () => {

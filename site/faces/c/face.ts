@@ -6,10 +6,11 @@
 import { pathMap } from '../../../src/pathmap.ts';
 import {
   adviceLink, calendarHrefs, nearestLine, clockNote, contactRows, credits, method, rootOf, safety, safetyShort, sentence, skyRecord, spot, standing,
-  travel, trustLinks, when, BOOK_BY, type Page, type TrustPage,
+  travel, trustLinks, when, DECIDE_BY, MARGINS, type Page, type TrustPage,
 } from '../../blocks.ts';
 import { toMinute } from '../../answer.ts';
-import { cite, day, mark, sources } from '../../facts.ts';
+import { eyeRule } from '../../eyes.ts';
+import { cite, day, mark, sources, travelWarning, WARNINGS } from '../../facts.ts';
 import { head, toolScript, type Ctx, type Face } from '../../face.ts';
 import type { PlaceData } from '../../model.ts';
 import { heading, kindOf, notice, street, tile } from './draw.ts';
@@ -30,13 +31,13 @@ function layout(page: Page, ctx: Ctx): string {
   return `<!doctype html>
 <html lang="en-GB"${page.kind === 'archive' ? ' data-archive' : ''}>
   <head>
-    ${head(page, face, page.kind === 'notfound' ? `\n    <base href="${process.env.SITE_BASE ?? '/'}">` : '')}
+    ${head(page, face)}
   </head>
   <body class="is-${page.kind}">
     <div class="awning" aria-hidden="true"></div>
     <header class="top">
       ${home}
-      <p class="date">Monday 2 August 2027</p>
+      <p class="date">${page.kind === 'archive' ? 'Wednesday 12 August 2026' : 'Monday 2 August 2027'}</p>
     </header>
     <main>
       ${page.main}
@@ -68,7 +69,7 @@ function front(ctx: Ctx): string {
     const a = p.answer;
     const total = a.kind === 'total';
     return `<li class="stop is-${kindOf(a)}"><a href="${p.path}">${tile(a, 30)}<b>${p.name}</b></a> <span class="what">${total
-      ? `dark at ${a.second!.clock} ${a.zoneName} for ${a.length}`
+      ? `dark at about ${a.second!.clock} ${a.zoneName} for about ${a.length}`
       : a.kind === 'edge' ? 'on the line, no promise' : `stays light, ${a.covered} covered`}</span></li>`;
   }).join('\n          ');
   return `<section class="ask">
@@ -87,13 +88,14 @@ function front(ctx: Ctx): string {
       </section>
 
       <section id="path" class="route">
+        ${eyeRule(true)}
         <h2>The shadow’s timetable</h2>
         <div ${mark(sources.engine)}>
         <p>The dark reaches ${firstDark.name} first and ${lastDark.name} ${minutes} minutes later. These are town centres, in the order the shadow gets to them.</p>
         <ol class="line">
           ${stops}
         </ol>
-        <p class="source">Worked out with ${cite(sources.engine)}, and tested against ${cite(sources.path)}. Good to a few seconds.</p>
+        <p class="source">Worked out with ${cite(sources.engine)}, and tested against ${cite(sources.path)}. ${MARGINS}</p>
         </div>
       </section>
 
@@ -122,7 +124,7 @@ function front(ctx: Ctx): string {
       </section>
 
       <section id="travel">
-        <h2>Before you book</h2>
+        <h2>Before you travel</h2>
         ${travel()}
       </section>
 
@@ -144,10 +146,11 @@ function place(p: PlaceData, ctx: Ctx): string {
   const rows = contactRows(a).map(row => `<li><span class="clock">${row.c.clock}</span> ${row.label}</li>`).join('\n          ');
   const high = a.sunAltitude > 65 ? 'almost overhead' : a.sunAltitude > 45 ? 'high up' : 'about halfway up the sky';
   return `<article class="place is-${kindOf(a)}">
+      ${travelWarning(p.name)}
       <div class="place-top" ${mark(sources.engine)}>
         <p class="where">${p.inUK ? 'United Kingdom' : p.country}</p>
         <h1>${heading(a)}</h1>
-        ${notice(a, sentence.plain(a), '../', false, nearestLine(p, link))}
+        ${notice(a, sentence.plain(a), '../', '', nearestLine(p, link))}
         <figure class="hero">
           <div class="print solo">${street(a)}</div>
           <figcaption>${p.name} at ${a.dark ? a.second!.clock : a.maxClock}, as a print. The Sun’s shape and height are worked out. The street and the colours are a drawing.</figcaption>
@@ -157,7 +160,7 @@ function place(p: PlaceData, ctx: Ctx): string {
           <ol class="line times">
           ${rows}
           </ol>
-          <p class="look">${a.zoneName}. The weathercock’s arrow points at the Sun: look ${COMPASS[a.compass] ?? a.compass}, ${high}, ${Math.round(a.sunAltitude)}° above the horizon.</p>
+          <p class="look">${a.zoneName}. The weathercock’s arrow points to where the Sun will be: ${COMPASS[a.compass] ?? a.compass}, ${high}, ${Math.round(a.sunAltitude)}° above the horizon.</p>
         </div>
       </div>
       ${method()}
@@ -165,7 +168,7 @@ function place(p: PlaceData, ctx: Ctx): string {
       <section class="remind">
         <h2>Pin it up at home</h2>
         <p><a class="button" href="${cal.day}">Put the day in your calendar</a> <a class="button second" href="${cal.before}">${cal.beforeLabel}</a></p>
-        <p class="small">Two plain calendar files with the times for ${p.name} inside. No account and no email address.${p.inUK ? '' : ` ${day(BOOK_BY)} is our suggestion, six months before: nobody publishes a last day to book.`}</p>
+        <p class="small">Two plain calendar files with the times for ${p.name} inside. No account and no email address.${p.inUK ? '' : ` ${day(DECIDE_BY)} is our suggestion, six months before: nobody publishes a last day.`}</p>
       </section>
 
       <section>
@@ -176,8 +179,8 @@ function place(p: PlaceData, ctx: Ctx): string {
       </section>
 
       ${p.inUK ? '' : `<section>
-        <h2>Before you book</h2>
-        <p>${adviceLink(p.country)}. We repeat none of it here, because it changes.</p>
+        <h2>Before you travel</h2>
+        <p>${adviceLink(p.country)}. It changes, so read it yourself${WARNINGS[p.name] ? '' : ' before you pay and again before you leave'}.</p>
       </section>`}
 
       <section>
@@ -185,7 +188,7 @@ function place(p: PlaceData, ctx: Ctx): string {
         ${safetyShort(a, '../')}
       </section>
 
-      <p class="exact"><a href="../index.html#lat=${p.lat}&amp;lng=${p.lng}&amp;at=${encodeURIComponent(p.name)}">Look up your own street in ${p.name}</a>: the hills and buildings between you and the Sun.</p>
+      <p class="exact"><a href="../index.html#lat=${p.lat}&amp;lng=${p.lng}">Look up your own street in ${p.name}</a>: the hills and buildings between you and the Sun.</p>
       <nav class="along" aria-label="Other places">
         ${before ? `<a href="${before.slug}.html">${tile(before.answer, 26)} ${before.name}</a>` : '<span></span>'}
         <a href="../index.html#path">The timetable</a>

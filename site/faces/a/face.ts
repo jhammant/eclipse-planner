@@ -6,9 +6,10 @@
 import { pathMap } from '../../../src/pathmap.ts';
 import {
   adviceLink, calendarHrefs, nearestLine, clockNote, contactRows, credits, method, rootOf, safety, safetyShort, sentence, skyRecord, spot, standing,
-  travel, trustLinks, when, BOOK_BY, type Page, type TrustPage,
+  travel, trustLinks, when, DECIDE_BY, MARGINS, type Page, type TrustPage,
 } from '../../blocks.ts';
-import { cite, day, mark, sources } from '../../facts.ts';
+import { eyeRule } from '../../eyes.ts';
+import { cite, day, mark, sources, travelWarning, WARNINGS } from '../../facts.ts';
 import { head, toolScript, type Ctx, type Face } from '../../face.ts';
 import type { PlaceData } from '../../model.ts';
 import { answerBlock, colander, heading, kindOf, shadow, sun } from './draw.ts';
@@ -24,12 +25,12 @@ function layout(page: Page, ctx: Ctx): string {
   return `<!doctype html>
 <html lang="en-GB"${page.kind === 'archive' ? ' data-archive' : ''}>
   <head>
-    ${head(page, face, page.kind === 'notfound' ? `\n    <base href="${process.env.SITE_BASE ?? '/'}">` : '')}
+    ${head(page, face)}
   </head>
   <body class="is-${page.kind}">
     <header class="top">
       ${home}
-      <p class="date">Monday 2 August 2027</p>
+      <p class="date">${page.kind === 'archive' ? 'Wednesday 12 August 2026' : 'Monday 2 August 2027'}</p>
     </header>
     <main>
       ${page.main}
@@ -63,17 +64,18 @@ function front(ctx: Ctx): string {
         </div>
         <figure class="hero" id="hero-shadow">
           ${shadow(example.answer, early, `The shadow of a colander on sunlit ground. Every hole throws a small crescent of light: the Sun in Tarifa at ${early.clock}, with the Moon part of the way across it.`)}
-          <figcaption ${mark(sources.safety)}>Hold a colander in the sunshine and every hole throws a little Sun on the ground. This is Tarifa at ${early.clock}, half an hour before it goes dark. ${cite(sources.safety, 'says so, read')}.</figcaption>
+          <figcaption ${mark(sources.safety)}>Hold a colander in the sunshine and every hole throws a little Sun on the ground. This is Tarifa at ${early.clock}, half an hour before it goes dark. How pinholes work is in ${cite(sources.safety)}.</figcaption>
         </figure>
         <div class="object">${colander()}</div>
       </section>
 
       <section id="path" class="kinds">
+        ${eyeRule(true)}
         <h2>Three kinds of morning</h2>
         <div ${mark(sources.engine)}>
         <div class="kind">
           <h3>It goes dark</h3>
-          <p>Inside the path the little suns go out and, for a few minutes, you can look up. These are town centres.</p>
+          <p>Inside the path the street goes dark for a few minutes, and the little suns on the ground go out. These are town centres, and the lengths are estimates.</p>
           <p class="spots">${dark.map(p => spotLink(p, p.answer.length)).join('\n          ')}</p>
         </div>
         <div class="kind">
@@ -86,7 +88,7 @@ function front(ctx: Ctx): string {
           <p>Everywhere in the UK gets a partial eclipse at about ten in the morning. Glasses on the whole time.</p>
           <p class="spots">${s.uk.map(p => spotLink(p, `${p.answer.about} at ${p.answer.maxClock}`)).join('\n          ')}</p>
         </div>
-        <p class="source">Each little sun is the shape that town’s pinhole will show at its deepest, upside down as a pinhole shows it. Worked out with ${cite(sources.engine)}, and tested against ${cite(sources.path)}.</p>
+        <p class="source">Each little sun is the shape that town’s pinhole will show at its deepest, upside down as a pinhole shows it. Worked out with ${cite(sources.engine)}, and tested against ${cite(sources.path)}. ${MARGINS}</p>
         </div>
       </section>
 
@@ -104,7 +106,7 @@ function front(ctx: Ctx): string {
       </section>
 
       <section id="travel">
-        <h2>Before you book</h2>
+        <h2>Before you travel</h2>
         ${travel()}
       </section>
 
@@ -125,25 +127,26 @@ function place(p: PlaceData, ctx: Ctx): string {
   const [before, after] = [list[i - 1], list[i + 1]];
   const rows = contactRows(a).map(row => `<tr><th scope="row">${row.label}</th><td>${row.c.clock}</td></tr>`).join('');
   return `<article class="place is-${kindOf(a)}">
+      ${travelWarning(p.name)}
       <div class="place-top" ${mark(sources.engine)}>
         <p class="where">${p.inUK ? 'United Kingdom' : p.country}</p>
         <h1>${heading(a)}</h1>
-        ${answerBlock(a, sentence.plain(a), '../', false, nearestLine(p, link))}
+        ${answerBlock(a, sentence.plain(a), '../', '', nearestLine(p, link))}
         <figure class="hero">
           ${shadow(a)}
           <figcaption>${a.kind === 'total'
-    ? `${p.name} at ${a.second!.clock}. Nothing comes through the holes: the Sun is covered.`
+    ? `A drawing of ${p.name} while the Sun is covered. Nothing comes through the holes then. A cloud does the same, so this is something to see and never a signal.`
     : `${p.name} at ${a.maxClock}: what the holes of a colander throw on the ground, upside down as a pinhole shows it.`}</figcaption>
         </figure>
-        <table class="times"><caption>The clock in ${p.name} (${a.zoneName})</caption><tbody>${rows}</tbody></table>
-        <p class="look">Look ${a.compass === 'E' ? 'east' : `to the ${a.compass}`}, ${a.sunAltitude > 65 ? 'almost straight up' : a.sunAltitude > 45 ? 'high up' : 'about halfway up the sky'}: the Sun is ${Math.round(a.sunAltitude)}° above the horizon.</p>
+        <table class="times"><caption>The clock in ${p.name} (${a.zoneName}), estimated</caption><tbody>${rows}</tbody></table>
+        <p class="look">Where the Sun will be: ${a.compass === 'E' ? 'east' : a.compass}, ${a.sunAltitude > 65 ? 'almost straight up' : a.sunAltitude > 45 ? 'high up' : 'about halfway up the sky'}, ${Math.round(a.sunAltitude)}° above the horizon.</p>
       </div>
       ${method()}
 
       <section class="remind">
         <h2>Don’t rely on remembering</h2>
         <p><a class="button" href="${cal.day}">Put the day in your calendar</a> <a class="button second" href="${cal.before}">${cal.beforeLabel}</a></p>
-        <p class="small">Two plain calendar files, with the times for ${p.name} inside. No account and no email address.${p.inUK ? '' : ` ${day(BOOK_BY)} is our suggestion, six months before: nobody publishes a last day to book.`}</p>
+        <p class="small">Two plain calendar files, with the times for ${p.name} inside. No account and no email address.${p.inUK ? '' : ` ${day(DECIDE_BY)} is our suggestion, six months before: nobody publishes a last day.`}</p>
       </section>
 
       <section>
@@ -154,8 +157,8 @@ function place(p: PlaceData, ctx: Ctx): string {
       </section>
 
       ${p.inUK ? '' : `<section>
-        <h2>Before you book</h2>
-        <p>${adviceLink(p.country)}. We repeat none of it here, because it changes.</p>
+        <h2>Before you travel</h2>
+        <p>${adviceLink(p.country)}. It changes, so read it yourself${WARNINGS[p.name] ? '' : ' before you pay and again before you leave'}.</p>
       </section>`}
 
       <section>
@@ -163,7 +166,7 @@ function place(p: PlaceData, ctx: Ctx): string {
         ${safetyShort(a, '../')}
       </section>
 
-      <p class="exact"><a href="../index.html#lat=${p.lat}&amp;lng=${p.lng}&amp;at=${encodeURIComponent(p.name)}">Check the exact spot you’ll stand on in ${p.name}</a>: hills, buildings and the tree in front of the balcony.</p>
+      <p class="exact"><a href="../index.html#lat=${p.lat}&amp;lng=${p.lng}">Check the exact spot you’ll stand on in ${p.name}</a>: hills, buildings and the tree in front of the balcony.</p>
       <nav class="along" aria-label="Other places">
         ${before ? `<a href="${before.slug}.html">${sun(before.answer, 24)} ${before.name}</a>` : '<span></span>'}
         <a href="../index.html#path">All places</a>

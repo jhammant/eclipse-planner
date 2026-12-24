@@ -5,16 +5,18 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { duration, formatTime } from '../src/eclipse.ts';
-import { longLength, toMinute, type Answer, type Contact } from './answer.ts';
+import { longLength, plainAnswer, toMinute, type Answer, type Contact } from './answer.ts';
 import { calendar, type CalendarEvent } from './calendar.ts';
-import { advice, adviceCountries, cite, day, entry, mark, READ, sources, spainHealth, type Source } from './facts.ts';
+import { counter } from './counter.ts';
+import { eyeRule, eyeWords, NASA_SAFETY } from './eyes.ts';
+import { advice, ADVICE_READ, adviceCountries, cite, day, entry, mark, READ, sources, WARNINGS, type Source } from './facts.ts';
 import type { PlaceData, Site } from './model.ts';
 
 export const ORIGIN = 'https://eclipse.hammantlabs.com';
 export const MAIL = 'hello@hammantlabs.com';
 export const REPO = 'https://github.com/jhammant/eclipse-planner';
-/** The day we suggest booking by: six months before. Nobody publishes one. */
-export const BOOK_BY = '2027-02-02';
+/** The day we suggest deciding by: six months before. Nobody publishes one. */
+export const DECIDE_BY = '2027-02-02';
 export const GLASSES_BY = '2027-07-01';
 export const FORECAST_FROM = '2027-07-27';
 
@@ -52,39 +54,42 @@ export function spot(words: { placeholder?: string; button?: string; label?: str
 
 // ---------------------------------------------------------------- safety
 
+/** Never a dated fact: this part may not leave a page, whatever the day and with or without scripts. */
 export function safety(): string {
-  return `<div ${mark(sources.safety)}>
-  <p>Use undamaged eclipse glasses marked <strong>ISO 12312-2</strong> from a reputable supplier for every partial phase. In the UK that means the whole eclipse. Sunglasses won’t protect you.</p>
-  <p>Only inside the path of totality, and only while the Moon completely covers the bright Sun, may you take them off. You’ll know because you can no longer see any of the Sun through them. Put them back on immediately as light reappears. Never use a timer or this simulation to decide when it’s safe.</p>
+  return `<div data-keep>
+  ${eyeRule(true)}
+  <p>That rule is for a place inside the path. Outside it, and so everywhere in the UK, glasses stay on from start to finish.</p>
+  <p>Use undamaged eclipse glasses marked <strong>ISO 12312-2</strong> from a reputable supplier for every partial phase. Sunglasses won’t protect you.</p>
+  <p>How you know that the bright Sun is completely covered: you can no longer see any part of it through the glasses. Nothing else tells you. A cloud or a moved hand also puts out the little suns under a colander. Our times are estimates, and our pictures are drawings.</p>
   <p>Supervise children. Never look through binoculars, a telescope or a camera wearing eclipse glasses. These instruments need special front filters. Without glasses, stand with your back to the Sun and project its image through a pinhole onto white card. Watch the card, never look through the hole.</p>
-  <p class="source">Source: ${cite(sources.safety)}.</p>
+  <p class="source">Source: ${cite(sources.safety)}. This part stays on the page whatever the day.</p>
 </div>`;
 }
 
-/** Two sentences for a place page. The full text stays on the front page. */
+/** The rule again and what to buy, for a place page. The full text stays on the front page. */
 export function safetyShort(a: Answer, r: string): string {
-  const when = a.kind === 'total'
-    ? `Wear ISO 12312-2 eclipse glasses for every partial phase in ${a.name}. They come off only while the Sun is completely covered, and go back on as light returns.`
-    : `Wear ISO 12312-2 eclipse glasses the whole time in ${a.name}. No moment of this eclipse is safe to look at without them here.`;
-  return `<p ${mark(sources.safety)}>${when} <a href="${r}index.html#safety">How to watch safely</a>. Source: ${cite(sources.safety)}.</p>`;
+  return `${eyeRule(a.dark)}
+  <p data-keep>Buy glasses marked ISO 12312-2 and check them for damage. Sunglasses won’t protect you. <a href="${r}index.html#safety">How to watch safely</a>. Source: ${cite(sources.safety)}.</p>`;
 }
 
 // ---------------------------------------------------------------- travel: links only
 
 const GONE = (s: Source) => `${s.name}: ${s.url.replace('https://www.', '')} (not read by us lately)`;
 
-/** One country's Foreign Office page, with the day we read it. We repeat none of it. */
+/** One country's Foreign Office page, with the day we read it. */
 export function adviceLink(country: string, text?: string): string {
   const s = advice(country);
   if (!s) return '';
   return `<span ${mark(s, GONE(s))}><a href="${s.url}">${text ?? s.name}</a>, read ${day(s.read)}</span>`;
 }
 
+const listed = (names: string[]) => `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+
 export function travel(): string {
   const items = adviceCountries.map(c => `<li><a href="${advice(c)!.url}">${c === 'Chagos Islands' ? 'Chagos Islands (British Indian Ocean Territory)' : c}</a></li>`).join('\n    ');
   // One fact, so the whole list leaves together when nobody has opened the pages lately.
   return `<div ${mark(sources.adviceIndex, 'We have not opened the Foreign Office’s travel advice pages lately, so we no longer list them. Find the page for your country at gov.uk/foreign-travel-advice.')}>
-  <p>We don’t repeat travel advice here, because it changes. These are the Foreign Office’s own pages for every country under the path. We read each one on ${day(READ)}. Read them yourself before you pay and again before you leave.</p>
+  <p>Travel advice changes, so go by the Foreign Office’s own pages. These are the ones for every country under the path. We read each one on ${day(ADVICE_READ)}. Read them yourself before you pay and again before you leave. That day it advised against going to ${listed(Object.keys(WARNINGS))}, or against all but essential travel there. Each of those pages says so first.</p>
   <ul class="advice-links">
     ${items}
   </ul>
@@ -110,11 +115,11 @@ export function when(s: Site, r: string): string {
   return `<ol class="when">
     <li ${mark(sources.passport, 'Passports: gov.uk/renew-adult-passport (not read by us lately)')}><strong>Now: passports.</strong> Check every passport against the entry rules of the country you’ll watch from:
       ${link(entry('Spain'), 'Spain')}, ${link(entry('Morocco'), 'Morocco')}, ${link(entry('Egypt'), 'Egypt')}. Renewing takes time: ${link(sources.passport, 'GOV.UK on renewing')}. Read ${day(READ)}.</li>
-    <li><strong>By ${day(BOOK_BY)}: book.</strong> That is six months before, and it is our suggestion: nobody publishes a last day. Pick a place well inside the band. A few kilometres decide between dark and not dark near the edge. <a href="${r}calendar/book-by.ics">Put “book by” in your calendar</a>.</li>
-    <li ${mark(sources.insurance, 'Insurance: gov.uk/guidance/foreign-travel-insurance (not read by us lately)')}><strong>The day you book: insurance.</strong> ${link(sources.insurance, 'GOV.UK on travel insurance')}, read ${day(READ)}.</li>
-    <li ${mark(sources.safety)}><strong>By ${day(GLASSES_BY)}: glasses.</strong> Buy <a href="${r}index.html#safety">eclipse glasses marked ISO 12312-2</a> and check them for damage. For Spain, read the ${link(spainHealth, 'health page')} too.</li>
-    <li><strong>From ${day(FORECAST_FROM)}: the forecast.</strong> Check your spot here. We show the hourly cloud forecast from six days before.</li>
-    <li ${mark(sources.engine)}><strong>Monday 2 August: be in place early.</strong> The Moon first touches the Sun at ${first('Tarifa')} in Tarifa and at ${first('Luxor')} in Luxor, local time. <a href="${r}calendar/eclipse-2027.ics">Put the day in your calendar</a>.</li>
+    <li><strong>By ${day(DECIDE_BY)}: check travel advice and decide where to watch.</strong> That is six months before, and it is our suggestion: nobody publishes a last day. Read the <a href="${sources.adviceIndex.url}">Foreign Office’s page</a> for the country first. A place well inside the band is safer than one near the edge, where a few kilometres decide between dark and not dark. <a href="${r}calendar/decide-by.ics">Put “decide by” in your calendar</a>.</li>
+    <li ${mark(sources.insurance, 'Insurance: gov.uk/guidance/foreign-travel-insurance (not read by us lately)')}><strong>Before you pay for a trip: insurance.</strong> ${link(sources.insurance, 'GOV.UK on travel insurance')}, read ${day(READ)}.</li>
+    <li data-keep><strong>By ${day(GLASSES_BY)}: glasses.</strong> Buy <a href="${r}index.html#safety">eclipse glasses marked ISO 12312-2</a> and check them for damage. They stay on for every partial phase.</li>
+    <li><strong>From ${day(FORECAST_FROM)}: the forecast.</strong> Check your spot here. The hourly cloud forecast should show from that day, if the forecast service answers.</li>
+    <li ${mark(sources.engine)}><strong>Monday 2 August: be in place early.</strong> The Moon first touches the Sun at about ${first('Tarifa')} in Tarifa and at about ${first('Luxor')} in Luxor, local time. <a href="${r}calendar/eclipse-2027.ics">Put the day in your calendar</a>.</li>
   </ol>`;
 }
 
@@ -125,17 +130,18 @@ const zoned = (c: Contact | null, a: Answer) => (c ? `${c.clock} ${a.zoneName}` 
 
 function dayEvent(p: PlaceData): CalendarEvent {
   const a = p.answer;
-  const summary = a.kind === 'total' ? `Total eclipse in ${p.name}: dark at ${a.second!.clock} for ${a.length}`
+  const summary = a.kind === 'total' ? `Total eclipse in ${p.name}: about ${a.length} from about ${a.second!.clock}`
     : a.kind === 'edge' ? `Eclipse in ${p.name}: on the edge of the path, most covered at ${a.maxClock}`
     : `Partial eclipse in ${p.name}: ${a.about} covered at ${a.maxClock}`;
   const lines = [
-    `Local time in ${p.name} (${a.zoneName}).`,
+    eyeWords(a.dark),
+    `Glasses marked ISO 12312-2. NASA on watching safely: ${NASA_SAFETY}`,
+    `Local time in ${p.name} (${a.zoneName}). Times are estimates for the town centre at sea level: allow ${a.margin} seconds either way.`,
     `The Moon first touches the Sun: ${zoned(a.first, a)}.`,
-    a.kind === 'total' ? `Totality: ${zoned(a.second, a)} to ${zoned(a.third, a)}, ${a.length}.` : `Most covered: ${a.maxClock} ${a.zoneName}, ${a.covered} of the Sun.`,
+    a.kind === 'total' ? `Totality: about ${zoned(a.second, a)} to ${zoned(a.third, a)}, about ${a.length}.` : `Most covered: ${a.maxClock} ${a.zoneName}, ${a.covered} of the Sun.`,
     a.kind === 'edge' ? 'This spot is too close to the edge of the path to promise totality.' : '',
     `Over: ${zoned(a.last, a)}.`,
-    a.kind === 'total' ? 'Wear ISO 12312-2 eclipse glasses for every partial phase.' : 'Wear ISO 12312-2 eclipse glasses the whole time.',
-    'Times are for the town centre at sea level, good to a few seconds.',
+    p.inUK ? '' : `Before you travel, check the Foreign Office’s advice for ${p.country}: ${advice(p.country)!.url}`,
     pageUrl(p),
   ];
   return {
@@ -147,26 +153,27 @@ function dayEvent(p: PlaceData): CalendarEvent {
 const glasses = (who: string): CalendarEvent => ({
   uid: `eclipse-2027-glasses-${who}@eclipse.hammantlabs.com`, start: GLASSES_BY,
   summary: 'Buy eclipse glasses for 2 August 2027',
-  description: `Glasses marked ISO 12312-2, from a reputable supplier. Check them for damage when they arrive.\n${sources.safety.url}`,
+  description: `Glasses marked ISO 12312-2, from a reputable supplier. Check them for damage when they arrive.\n${NASA_SAFETY}`,
 });
 const forecast = (who: string, url: string, name?: string): CalendarEvent => ({
   uid: `eclipse-2027-forecast-${who}@eclipse.hammantlabs.com`, start: FORECAST_FROM,
-  summary: `Eclipse cloud forecast${name ? ` for ${name}` : ''} starts today`,
-  description: `Six days to go. The hourly cloud forecast for your spot shows from today.\n${url}`,
+  summary: `Look for the eclipse cloud forecast${name ? ` for ${name}` : ''}`,
+  description: `Six days to go. The hourly cloud forecast for your spot should show from today, if the forecast service answers. If it doesn’t, try again later.\n${url}`,
 });
+
+/** The same words for every place abroad: we never tell anybody to book one. */
+const DECIDE = 'Check travel advice and decide where to watch';
 
 function beforeEvents(p: PlaceData): CalendarEvent[] {
   if (p.inUK) return [glasses(p.slug), forecast(p.slug, pageUrl(p), p.name)];
   const a = p.answer;
-  const fcdo = advice(p.country);
-  const where = a.kind === 'total' ? `Book ${p.name} for the eclipse of 2 August 2027`
-    : `Decide where to watch the eclipse: ${p.name} ${a.kind === 'edge' ? 'is on the edge of the path' : 'misses totality'}`;
-  const why = a.kind === 'total' ? `${p.name} gets ${a.length} of totality from ${zoned(a.second, a)}.`
+  const fcdo = advice(p.country)!;
+  const why = a.kind === 'total' ? `You looked at ${p.name}, which gets about ${a.length} of totality.`
     : `${p.name} is not promised totality.${p.nearest ? ` ${p.nearest.place.name}, ${Math.round(p.nearest.km / 10) * 10} km to the ${p.nearest.compass}, gets ${p.nearest.length}.` : ''}`;
   return [{
-    uid: `eclipse-2027-book-${p.slug}@eclipse.hammantlabs.com`, start: BOOK_BY, summary: where,
-    description: [why, 'This day is our suggestion, six months before. Nobody publishes a last day to book. Move it if you like.',
-      fcdo ? `Read the Foreign Office advice for ${p.country} first: ${fcdo.url}` : '', 'Check every passport against the entry rules.', pageUrl(p)].filter(Boolean).join('\n'),
+    uid: `eclipse-2027-decide-${p.slug}@eclipse.hammantlabs.com`, start: DECIDE_BY, summary: DECIDE,
+    description: [`Read the Foreign Office’s advice for ${p.country} first: ${fcdo.url}`, why,
+      'This day is our suggestion, six months before the eclipse of 2 August 2027. Nobody publishes a last day. Move it if you like.', 'Check every passport against the entry rules.', pageUrl(p)].filter(Boolean).join('\n'),
   }, glasses(p.slug), forecast(p.slug, pageUrl(p), p.name)];
 }
 
@@ -180,13 +187,13 @@ export function calendars(s: Site): Record<string, string> {
   out['calendar/eclipse-2027.ics'] = calendar([{
     uid: 'eclipse-2027-day@eclipse.hammantlabs.com', start: s.eclipse.date,
     summary: 'Solar eclipse: total from southern Spain to Somalia, partial in the UK',
-    description: `Monday 2 August 2027. The Moon first touches the Sun at about 09:40 in southern Spain and 09:03 in London, local time. Check your own spot: ${ORIGIN}/\nWear ISO 12312-2 eclipse glasses for every partial phase.`,
+    description: `Monday 2 August 2027. The Moon first touches the Sun at about 09:40 in southern Spain and 09:03 in London, local time. Check your own spot: ${ORIGIN}/\n${eyeWords(true)}\nOutside the path glasses stay on the whole time.\n${NASA_SAFETY}`,
     url: ORIGIN + '/', alarms: [24 * 60],
   }], READ);
-  out['calendar/book-by.ics'] = calendar([{
-    uid: 'eclipse-2027-book@eclipse.hammantlabs.com', start: BOOK_BY,
-    summary: 'Book for the eclipse of 2 August 2027',
-    description: `This day is our suggestion, six months before. Nobody publishes a last day to book. Pick a place well inside the path: ${ORIGIN}/\nRead the Foreign Office advice for the country first: https://www.gov.uk/foreign-travel-advice\nCheck every passport against the entry rules.`,
+  out['calendar/decide-by.ics'] = calendar([{
+    uid: 'eclipse-2027-decide@eclipse.hammantlabs.com', start: DECIDE_BY,
+    summary: DECIDE,
+    description: `Read the Foreign Office’s advice for the country first: ${sources.adviceIndex.url}\nThis day is our suggestion, six months before the eclipse of 2 August 2027. Nobody publishes a last day. Compare places: ${ORIGIN}/\nCheck every passport against the entry rules.`,
     url: ORIGIN + '/',
   }, glasses('all'), forecast('all', ORIGIN + '/')], READ);
   return out;
@@ -197,7 +204,7 @@ export function calendarHrefs(p: PlaceData, r: string) {
   return {
     day: `${r}calendar/${p.slug}.ics`,
     before: `${r}calendar/${p.slug}-before.ics`,
-    beforeLabel: p.inUK ? `Glasses by ${day(GLASSES_BY).replace(' 2027', '')}` : p.answer.kind === 'total' ? `Book by ${day(BOOK_BY).replace(' 2027', '')}` : `Decide by ${day(BOOK_BY).replace(' 2027', '')}`,
+    beforeLabel: p.inUK ? `Glasses by ${day(GLASSES_BY).replace(' 2027', '')}` : `Decide by ${day(DECIDE_BY).replace(' 2027', '')}`,
   };
 }
 
@@ -230,7 +237,7 @@ export function standing(p: PlaceData, link: (name: string) => string, withNeare
   if (p.inUK) return '';
   if (a.kind === 'total' && p.inside !== null) {
     const km = Math.round(p.inside);
-    return `<p ${mark(sources.path)}>${p.name} town centre is about ${km} km inside the edge of the path. ${km < 20 ? 'That is close. Move towards the middle of the band and totality lasts longer.' : 'Move a few kilometres and little changes.'} Source: ${cite(sources.path)}.</p>`;
+    return `<p ${mark(sources.path)}>${p.name} town centre is about ${km} km inside the edge of the path. ${km < 20 ? 'That is close. Nearer the middle of the band totality lasts longer.' : 'Move a few kilometres and little changes.'} Source: ${cite(sources.path)}.</p>`;
   }
   const near = p.nearest;
   const out = p.inside !== null ? Math.abs(Math.round(p.inside)) : null;
@@ -246,17 +253,15 @@ export function clockNote(p: PlaceData): string {
     ? `<p ${mark(sources.clocks)}>Morocco went back to GMT for good on 20 September 2026, so its clocks are two hours behind Spain’s that day. A phone that hasn’t been updated may be an hour out. Source: ${cite(sources.clocks)}.</p>` : '';
 }
 
+/** What our own comparison with NASA supports. tests/accuracy.test.mjs holds the site to it. */
+export const MARGINS = 'Allow 15 seconds either way, and 30 within 50 km of the edge of the path.';
+
 export function method(): string {
-  return `<p ${mark(sources.engine)}>Times are worked out for the town centre at sea level with ${cite(sources.engine)}, and tested against ${cite(sources.path)}. They are good to a few seconds.</p>`;
+  return `<p ${mark(sources.engine)}>Times are estimates, worked out for the town centre at sea level with ${cite(sources.engine)}, and tested against ${cite(sources.path)}. ${MARGINS}</p>`;
 }
 
 export const sentence = {
-  /** The answer in plain words, the same in every face. A face may say more beside it, never instead. */
-  plain(a: Answer): string {
-    if (a.kind === 'total') return `Total in ${a.name} for ${a.length}, from ${a.second!.clock} ${a.zoneName}.`;
-    if (a.kind === 'edge') return `${a.name} is on the edge of the path and may miss totality. Most covered at ${a.maxClock} ${a.zoneName}.`;
-    return `Partial in ${a.name}: ${a.covered} of the Sun covered at ${a.cut ? `${a.cut}, ` : ''}${a.maxClock} ${a.zoneName}.`;
-  },
+  plain: plainAnswer,
   long: longLength,
   minute: toMinute,
 };
@@ -296,6 +301,12 @@ export const pageLabel = (type: string, name: string, path: string): object => (
 
 export interface TrustPage { path: string; label: string; title: string; description: string; type: string; body: string }
 
+/** Who gets what when the counter is on. src/analytics.ts sends exactly this. */
+function countWords(): string {
+  const { host } = counter();
+  return `We count visits to the front page and to the page about 2026, without cookies. For that your browser sends PostHog, at ${new URL(host).hostname}, this site’s name, which of the two pages it was, the time, and a random number that is forgotten when you close the page. PostHog also receives your internet address, as any web server does. The place you check is never part of it.`;
+}
+
 /** About, contact, privacy, how we check, report a mistake. The words are the same in every face. */
 export function trustPages(s: Site, name: string, counts: boolean): TrustPage[] {
   const rows = ([
@@ -309,23 +320,24 @@ export function trustPages(s: Site, name: string, counts: boolean): TrustPage[] 
     ['Local clocks', sources.clocks],
     ['The coastline on the map', sources.coast],
   ] as [string, Source][]).map(([what, src]) =>
-    `<tr><th scope="row">${what}</th><td><a href="${src.url}">${src.name}</a></td><td>${day(src.read)}</td><td>${day(new Date(Date.parse(src.read) + src.lasts * 86_400_000).toISOString().slice(0, 10))}, unless it is read again</td></tr>`).join('\n      ');
+    `<tr><th scope="row">${what}</th><td><a href="${src.url}">${src.name}</a></td><td>${day(src.read)}</td><td>${src === sources.safety ? 'Never' : `${day(new Date(Date.parse(src.read) + src.lasts * 86_400_000).toISOString().slice(0, 10))}, unless it is read again`}</td></tr>`).join('\n      ');
   return [{
     path: 'about.html', label: 'About', type: 'AboutPage',
     title: `About ${name}`,
     description: `${name} answers one question about Monday 2 August 2027: what will the Sun do where you are? Who makes it and what it can’t tell you.`,
     body: `<h1>About ${name}</h1>
   <p>This site answers one question about one morning: what will the Sun do where you are on Monday 2 August 2027?</p>
-  <p>Type a town or a postcode and it works out when the eclipse starts, how much of the Sun is covered and whether it goes fully dark. Then it checks whether a hill or a building stands between you and the Sun. The sums run in your own browser.</p>
+  <p>Type a town or a postcode and it works out when the eclipse starts, how much of the Sun is covered and whether it goes fully dark. Then it checks whether a hill or a building stands between you and the Sun, using height and map services on the internet. When one of them doesn’t answer, it says so.</p>
   <h2>Who makes it</h2>
   <p>Jon Hammant, who works alone as Hammant Labs. Hammant Labs is a trading name of ROLOZOLO LTD, a company registered in England and Wales, number 17027824.</p>
   <p>It costs nothing and needs no account. It sells nothing, carries no adverts and takes no commission from anybody it links to.</p>
   <p>The code is public under the MIT licence: <a href="${REPO}">${REPO.replace('https://', '')}</a>.</p>
   <h2>What it can’t tell you</h2>
   <ul>
+    <li>When to take your glasses off. No clock, countdown, colander or drawing can. <a href="index.html#safety">The rule about eyes</a> says what does.</li>
     <li>The weather on the day. We show how often the sky was clear in past years, and a forecast from ${day(FORECAST_FROM)}.</li>
     <li>Trees and fences. No map has them, so the planner asks you.</li>
-    <li>Whether it is safe or wise to travel somewhere. We link to the Foreign Office and repeat none of it.</li>
+    <li>Whether it is safe or wise to travel somewhere. We link to the Foreign Office. We repeat only where it advises against going, with the day we read it.</li>
     <li>Totality within 3 km of the edge of the path. There we promise nothing.</li>
   </ul>
   <p>The planner for the eclipse of 12 August 2026 is <a href="2026/">kept here</a>.</p>`,
@@ -344,17 +356,27 @@ export function trustPages(s: Site, name: string, counts: boolean): TrustPage[] 
     body: `<h1>Privacy</h1>
   <p>There are no accounts, no cookies and no adverts. We never learn who you are. This page says what leaves your device, and when.</p>
   <h2>When you only read</h2>
-  <p>Our host, Amazon Web Services, receives your internet address in order to send you the page, as every web host does. The lettering and the pictures come from our own address. Nothing is fetched from anybody else.</p>
-  <p>${counts ? 'We count page views without cookies. The count holds the page and the site’s name. The place you check is never part of it.' : 'This copy of the site counts nothing.'}</p>
+  <p>Our host, Amazon Web Services, receives your internet address in order to send you the page, as every web host does. The lettering and the pictures come from our own address.${counts ? '' : ' Nothing is fetched from anybody else.'}</p>
+  <p>${counts ? countWords() : 'This copy of the site counts nothing.'}</p>
   <h2>When you check a spot</h2>
   <ul>
-    <li><strong>A town from our own list</strong> is answered on your device. Nothing is sent.</li>
-    <li><strong>Any other search</strong> goes to <a href="https://operations.osmfoundation.org/policies/nominatim/">OpenStreetMap’s address service</a>, Nominatim. Leave out names and your house number: a town, street or postcode is enough.</li>
-    <li><strong>The exact spot</strong> is then sent to the services that draw it: <a href="https://openfreemap.org/">OpenFreeMap</a> for the map, <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a> for the hills, <a href="https://wiki.openstreetmap.org/wiki/Overpass_API">Overpass</a> for buildings and <a href="https://open-meteo.com/">Open-Meteo</a> for the forecast in the last week.</li>
+    <li><strong>A town from our own list</strong> needs no address search. Its times are worked out on your device.</li>
+    <li><strong>Any other search</strong>: the words you typed go to <a href="https://operations.osmfoundation.org/policies/nominatim/">OpenStreetMap’s address service</a>, Nominatim. Leave out names and your house number: a town, street or postcode is enough.</li>
     <li><strong>“Use my location”</strong> asks your browser first. We don’t store the answer.</li>
   </ul>
+  <p>Whichever way you chose the spot, a town from our list included, your browser then asks these services about it. We don’t see those requests.</p>
+  <div class="scroll"><table class="sources">
+    <thead><tr><th>Who</th><th>What for</th><th>What they get</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><a href="https://openfreemap.org/">OpenFreeMap</a></th><td>The map</td><td>Which squares of the map you look at. Zoomed in, a square is one or two kilometres wide.</td></tr>
+      <tr><th scope="row"><a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a></th><td>The hills</td><td>Which squares of the height map lie round the spot, each several kilometres wide.</td></tr>
+      <tr><th scope="row"><a href="https://wiki.openstreetmap.org/wiki/Overpass_API">Overpass</a>, at overpass-api.de, or at overpass.kumi.systems if that doesn’t answer</th><td>Buildings within 1.5 km</td><td>The spot’s coordinates, to about 10 metres.</td></tr>
+      <tr><th scope="row"><a href="https://open-meteo.com/">Open-Meteo</a></th><td>The cloud forecast, from ${day(FORECAST_FROM)} until the eclipse is over</td><td>The spot’s coordinates, to about 1 kilometre.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Each of them also receives your internet address, as any web server does, and this site’s address without the spot. What they keep is up to them.</p>
   <h2>Links you copy</h2>
-  <p>The link and the address bar hold the exact spot you checked. If it is your home, anyone you send the link to can find it. A town from our list is named in the link. An address you searched for never is.</p>
+  <p>The link and the address bar hold the exact spot you checked. If it is your home, anyone you send the link to can find it. The link also holds the height and distance of anything you said stands in front of you. It never holds a name or an address. That part of a link stays in your browser and is not sent to our host.</p>
   <h2>Calendar files</h2>
   <p>A calendar file is a plain file. Opening it tells us nothing, and it asks for no email address.</p>
   <h2>Questions</h2>
@@ -364,7 +386,8 @@ export function trustPages(s: Site, name: string, counts: boolean): TrustPage[] 
     title: `How ${name} checks its facts`,
     description: `Where every figure on ${name} comes from, the day each source was last read, and what happens to a fact when nobody reads it again.`,
     body: `<h1>How we check</h1>
-  <p>Every fact on this site says where it comes from and the day we read it. When a reading gets too old, the fact leaves the page by itself and one plain line takes its place.</p>
+  <p>Every fact on this site says where it comes from and the day we read it. When a reading gets too old, a small script in your browser takes the fact off the page and puts one plain line in its place. Without scripts, and in a calendar file you saved or a search result, the old words stay: go by the day beside them. We also refuse to publish a new version while any reading is too old.</p>
+  <p>One thing never leaves: <a href="index.html#safety">the rule about eyes</a>.</p>
   <div class="scroll"><table class="sources">
     <thead><tr><th>What</th><th>Where from</th><th>Last read</th><th>Leaves the page</th></tr></thead>
     <tbody>
@@ -372,14 +395,20 @@ export function trustPages(s: Site, name: string, counts: boolean): TrustPage[] 
     </tbody>
   </table></div>
   <h2>The times</h2>
-  <p>Times are worked out for the town centre at sea level. Our tests compare the middle and the length of totality with eight points on NASA’s centre line. Allow a few seconds either way.</p>
-  <p>Every town marked “total” lies inside NASA’s own limits with at least 3 km to spare. A spot outside those limits, or closer than 3 km, is marked “on the edge”. No text there says 100%, and the picture keeps a thin rim of Sun. ${s.all.filter(p => p.answer.kind === 'edge').map(p => p.name).join(' and ')} is one.</p>
+  <p>Times are worked out for the town centre at sea level. They are estimates. We worked the whole eclipse out a second time from NASA’s own elements, for every town here and for hundreds of points across the path, and compared the two.</p>
+  <ul>
+    <li>Well inside the path our times are up to 10 seconds from NASA’s, and mostly early. We say: allow 15.</li>
+    <li>Within 50 km of the edge they are up to 22 seconds away. We say: allow 30. In Sana’a we start totality about 13 seconds before NASA does.</li>
+    <li>Our totality is usually longer than NASA’s, because we reckon with a slightly larger Moon: up to 5 seconds in the middle of the path, about 16 in Sana’a and up to 33 beside the southern edge. NASA’s longest anywhere is 6 minutes 23 seconds. We give Luxor 6 minutes 25.</li>
+  </ul>
+  <p>So never use a time from this page to decide when to take glasses off or put them on.</p>
+  <p>Every town marked “total” lies inside NASA’s own limits with at least 3 km to spare. A spot within 3 km of those limits, on either side, is marked “on the edge”. So is any spot further out where our sums still give totality. No text there says 100%, and the picture keeps a thin rim of Sun. ${s.all.filter(p => p.answer.kind === 'edge').map(p => p.name).join(' and ')} is one.</p>
   <h2>The sky</h2>
   <p>“Clear” counts the years from 1996 to 2025 with less than 30% cloud on 2 August, at the full hour nearest to maximum. The record is a coarse grid. It can miss low cloud near the Strait of Gibraltar.</p>
   <h2>Your own spot</h2>
   <p>The planner follows the line from your spot to the Sun over the hills, with the curve of the Earth and the bending of light in the air. It adds mapped buildings within 1.5 km, and uses 8 m where a building has no height. Trees and fences are on no map: tell it what stands in front of you.</p>
   <h2>Travel</h2>
-  <p>We give the Foreign Office’s page for each country and the day we read it. We don’t sum it up, because advice changes faster than a page like this.</p>
+  <p>We give the Foreign Office’s page for each country and the day we read it. We repeat one thing only: where it advises against going to a town on our list, at all or unless you must. That line stands first on the town’s page and leaves with its reading, after 31 days.</p>
   <h2>Animals</h2>
   <p>NASA says birds stop singing, crickets start chirping and bees return to their hives when it goes dark, and that the effects of an eclipse on animals are not fully understood. Any animal drawn on this site is a drawing. None was studied.</p>
   <p>Seen a mistake? <a href="report-a-mistake.html">Tell us</a>.</p>`,
@@ -407,7 +436,7 @@ export function trustLinks(r: string, pages: TrustPage[]): string {
 
 /** Where the map and the sums come from. Every face prints it at the foot of every page. */
 export function credits(counts: boolean): string {
-  return `Calculated in your browser with <a href="https://github.com/cosinekitty/astronomy">astronomy-engine</a>. Map and skyline data from <a href="https://openfreemap.org/">OpenFreeMap</a>, <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a> and <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>.${counts ? ' We count page views without cookies. The place you check is never part of the count.' : ''}`;
+  return `Times and Sun positions are worked out in your browser with <a href="https://github.com/cosinekitty/astronomy">astronomy-engine</a>. Map and skyline data from <a href="https://openfreemap.org/">OpenFreeMap</a>, <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a> and <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>.${counts ? ' We count visits to the front page and the 2026 page, without cookies. The place you check is never part of the count.' : ''}`;
 }
 
 export { duration };
