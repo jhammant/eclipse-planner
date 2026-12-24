@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build && node --experimental-strip-types --no-warnings site/build.ts",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "deploy": "bash scripts/deploy.sh && bash scripts/deploy-archive.sh",
+    "deploy": "bash scripts/deploy.sh",
+    "advice": "node --experimental-strip-types --no-warnings scripts/advice.mjs",
     "build:faces": "for f in a b c; do FACE=$f vite build --outDir dist-$f && FACE=$f node --experimental-strip-types --no-warnings site/build.ts dist-$f || exit 1; done"
   },
   "keywords": [],
