@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { findPlace, route, uk } from '../src/places.ts';
 import * as sky from '../src/eclipse.ts';
 import { otherClock, zoneAt } from '../src/zones.ts';
+import { ADVICE_READ, day } from '../site/facts.ts';
 import { townOnFront, withoutAdviceFacts } from './read.mjs';
 
 const at = (lat, lng, event) => sky.circumstances(sky.observerAt(lat, lng, 0), event);
@@ -190,9 +191,9 @@ test('the front page never speaks for the Foreign Office outside its dated fact'
   for (const name of ['Tripoli', 'Benghazi', 'Jeddah', 'Mecca', 'Sana’a', 'Tarifa']) assert.doesNotMatch(townOnFront(html, name), /travel|advice|advise/i);
   assert.doesNotMatch(withoutAdviceFacts(html), /Essential travel|Do not travel|avoid all travel|against (all travel|going)/i);
   const section = html.split('id="travel"')[1].split('</section>')[0];
-  assert.match(section, /We read each one on 24 December 2026/);
+  assert.ok(section.includes(`We read each one on ${day(ADVICE_READ)}`));
   assert.equal(section.match(/href="https:\/\/www\.gov\.uk\/foreign-travel-advice\/[a-z-]+"/g).length, 12);
-  assert.match(html, /data-source="https:\/\/www\.gov\.uk\/foreign-travel-advice" data-read="2026-12-24" data-lasts="31"/);
+  assert.ok(html.includes(`data-source="https://www.gov.uk/foreign-travel-advice" data-read="${ADVICE_READ}" data-lasts="31"`));
 });
 
 test('first contact times quoted in the booking steps are the computed ones', () => {

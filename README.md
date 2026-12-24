@@ -237,8 +237,8 @@ shown, CloudFront must answer 403 and 404 from the bucket with `/404.html`.
 - Times differ from NASA's because NASA uses a slightly smaller Moon for totality and a
   different clock correction. The real edge of the Moon has mountains and valleys, which
   neither sum includes.
-- Travel advice was last read on 24 December 2026 (`ADVICE_READ` in `site/facts.ts`). It
-  leaves the page by itself 31 days after that, so read it again each month.
+- Travel advice leaves the page by itself 31 days after `ADVICE_READ` in
+  `site/facts.ts`, so read it again each month.
 - Place pages are worked out for the town centre at sea level. Tripoli is given as
   "on the edge": NASA's table puts it just outside the path and our sums just inside.
 

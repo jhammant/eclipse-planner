@@ -10,7 +10,7 @@ import { calendars } from '../site/blocks.ts';
 import { calendar } from '../site/calendar.ts';
 import { litSun } from '../site/answer.ts';
 import { eyeRule } from '../site/eyes.ts';
-import { ADVICE_READ, EXPIRY_SCRIPT, READ, stale, travelWarning, WARNINGS } from '../site/facts.ts';
+import { ADVICE_READ, day, EXPIRY_SCRIPT, READ, stale, travelWarning, WARNINGS } from '../site/facts.ts';
 import { visible, withoutAdviceFacts } from './read.mjs';
 import { site } from '../site/model.ts';
 import { context, document, loadFace, pages, FACES } from '../site/render.ts';
@@ -92,7 +92,7 @@ for (const id of FACES) {
 
       assert.equal(page.replace(/<script[\s\S]*?<\/script>/g, '').match(/data-answer/g)?.length, 1, p.path);
       assert.match(page, /data-fact data-source="https?:\/\/[^"]+" data-read="\d{4}-\d\d-\d\d" data-lasts="\d+"/, p.path);
-      assert.match(page, /<a href="https:\/\/[^"]+">[^<]+<\/a>, (?:[a-z ]+, )?read 23 December 2026/, p.path);
+      assert.match(page, new RegExp(`<a href="https://[^"]+">[^<]+</a>, (?:[a-z ]+, )?read ${day(READ)}`), p.path);
       assert.ok(page.includes(`calendar/${p.place.slug}.ics`), p.path);
     }
   });
@@ -101,7 +101,7 @@ for (const id of FACES) {
     for (const p of all) {
       assert.doesNotMatch(withoutAdviceFacts(html[p.path]), /essential travel only|do not travel|avoid all travel|against all (but essential )?travel/i, p.path);
     }
-    assert.match(html['places/tripoli.html'], /href="https:\/\/www\.gov\.uk\/foreign-travel-advice\/libya">[^<]+<\/a>, read 24 December 2026/);
+    assert.match(html['places/tripoli.html'], new RegExp(`href="https://www\\.gov\\.uk/foreign-travel-advice/libya">[^<]+</a>, read ${day(ADVICE_READ)}`));
     assert.doesNotMatch(html['places/london.html'], /foreign-travel-advice/);
   });
 
@@ -121,7 +121,7 @@ for (const id of FACES) {
     const front = html['index.html'];
     const list = front.split('<ul class="advice-links">')[1].split('</ul>')[0];
 
-    assert.equal(front.match(/data-fact data-source="https:\/\/www\.gov\.uk\/foreign-travel-advice" data-read="2026-12-24" data-lasts="31" data-gone="[^"]+"/g).length, 1);
+    assert.equal(front.match(new RegExp(`data-fact data-source="https://www\\.gov\\.uk/foreign-travel-advice" data-read="${ADVICE_READ}" data-lasts="31" data-gone="[^"]+"`, 'g')).length, 1);
     assert.equal(list.match(/href="https:\/\/www\.gov\.uk\/foreign-travel-advice\/[a-z-]+"/g).length, 12);
     assert.doesNotMatch(list, /data-fact/);
   });
@@ -212,7 +212,7 @@ for (const id of FACES) {
       const main = visible(page.split('<main>')[1]);
 
       assert.ok(main.startsWith(WARNINGS[name].words), main.slice(0, 120));
-      assert.match(page, /class="warning" data-fact data-source="https:\/\/www\.gov\.uk\/foreign-travel-advice\/[a-z-]+" data-read="2026-12-24" data-lasts="31" data-gone="/);
+      assert.match(page, new RegExp(`class="warning" data-fact data-source="https://www\\.gov\\.uk/foreign-travel-advice/[a-z-]+" data-read="${ADVICE_READ}" data-lasts="31" data-gone="`));
     }
     for (const p of s.all.filter(x => !WARNINGS[x.name])) assert.doesNotMatch(html[p.path], /class="warning"/, p.name);
   });
@@ -292,7 +292,7 @@ test('a warning too old to repeat turns into a request to read the page itself',
 
 test('the release check knows which readings are too old', () => {
   assert.deepEqual(stale(Date.parse(ADVICE_READ)), []);
-  const january = stale(Date.parse('2027-01-28')).map(x => x.url);
+  const january = stale(Date.parse(ADVICE_READ) + 32 * 86_400_000).map(x => x.url);
 
   assert.ok(january.includes('https://www.gov.uk/foreign-travel-advice/yemen'));
   assert.ok(!january.some(url => url.includes('nasa.gov')));
