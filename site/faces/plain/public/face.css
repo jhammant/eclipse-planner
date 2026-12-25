@@ -1,0 +1,181 @@
+/* The working draft's look: no identity of its own. A face replaces this whole file. */
+@font-face {
+  font-family: 'Droid Sans';
+  src: url('fonts/DroidSans.ttf');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Droid Sans';
+  src: url('fonts/DroidSans-Bold.ttf');
+  font-weight: 700;
+  font-display: swap;
+}
+
+:root {
+  --bg: #fafbf6;
+  --panel: white;
+  --panel-2: #e9f0e9;
+  --line: #b3c7bf;
+  --ink: #142f2a;
+  --ink-dim: #435e56;
+  --accent: #006452;
+  --accent-dim: #519987;
+  --good: #006452;
+  --warn: #7d5300;
+  --bad: #a0251e;
+  --band: #123f38;
+  --band-mark: #ffcc52;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #10231f;
+    --panel: #152e29;
+    --panel-2: #1e3933;
+    --line: #43645c;
+    --ink: #f4f6ee;
+    --ink-dim: #bbcdc8;
+    --accent: #ffcc52;
+    --good: #83e2be;
+    --warn: #ffcc52;
+    --bad: #ffa399;
+    --band: #ffcc52;
+    --band-mark: #123f38;
+    color-scheme: dark;
+  }
+}
+
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'Droid Sans', sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+
+a { color: var(--accent); }
+
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- eclipse timetable ---------- */
+
+body { --edge: max(4vw, (100vw - 1060px) / 2); }
+main, nav, .masthead, footer.foot { padding-inline: var(--edge); }
+p, li { max-width: 75ch; }
+li + li { margin-top: 0.7em; }
+a { text-underline-offset: 0.16em; }
+
+.masthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 30px;
+  background: #123f38;
+  color: white;
+  border-bottom: 6px solid #ffcc52;
+}
+.masthead p, .masthead a { color: #ffcc52; font-size: 1.25rem; margin: 0; font-weight: bold; }
+.masthead a:focus-visible { outline-color: white; }
+h1, h2 { line-height: 1.08; letter-spacing: -0.035em; }
+h1 { font-size: clamp(2rem, 4.5vw, 3.65rem); margin: 6px 0 0; }
+.masthead img { width: 38%; height: auto; }
+nav { display: flex; flex-wrap: wrap; gap: 4px 24px; padding-block: 12px; background: var(--panel-2); }
+nav a { font-weight: bold; padding: 4px 0; }
+main > section { margin-bottom: 36px; }
+h2 { font-size: clamp(1.65rem, 3vw, 2.3rem); margin: 0 0 12px; }
+.notice { border-left: 5px solid #ffcc52; padding-left: 12px; }
+.path-intro { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 12px 32px; margin-bottom: 20px; }
+.path-intro p:first-child { margin-top: 0; }
+.path-map { margin: 0; }
+.path-map svg { display: block; width: 100%; height: auto; background: var(--bg); border: 1px solid var(--line); }
+.path-map figcaption { font-size: 0.9rem; color: var(--ink-dim); margin-top: 6px; }
+.path-map .land { fill: var(--panel-2); stroke: var(--line); stroke-width: 1.2; stroke-linejoin: round; }
+.path-map .band { fill: var(--band); }
+.path-map .centre { fill: none; stroke: var(--band-mark); stroke-width: 1.5; stroke-dasharray: 2 6; }
+.path-map circle { fill: var(--bg); stroke: var(--ink); stroke-width: 2.5; }
+.path-map .total circle { fill: var(--band-mark); stroke: var(--bg); }
+.path-map text { font-size: 19px; font-weight: bold; fill: var(--ink); stroke: var(--bg); stroke-width: 5px; stroke-linejoin: round; paint-order: stroke; }
+.path-map .length { font-weight: normal; }
+.advice { display: block; font-size: 0.85rem; font-weight: normal; color: var(--bad); }
+.caption, .table-head span { font-size: 0.9rem; color: var(--ink-dim); }
+.table-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; justify-content: space-between; }
+select { font: inherit; background: var(--panel); color: inherit; padding: 7px; border: 1px solid var(--line); }
+summary { cursor: pointer; color: var(--accent); font-weight: bold; }
+
+.timetable {
+  margin-top: 12px;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  border-collapse: collapse;
+}
+.timetable thead { background: #123f38; color: #fff; }
+.timetable th:first-child { text-align: left; }
+.timetable th, .timetable td { padding: 9px 14px; border-bottom: 1px solid var(--line); }
+.timetable tbody tr:nth-child(even) { background: var(--panel-2); }
+.timetable button {
+  font-weight: bold;
+  border: 0;
+  color: var(--accent);
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 5px 0;
+}
+.timetable small { color: var(--ink-dim); font-weight: normal; margin-left: 0.6em; }
+#route td:nth-child(2) { text-align: left; }
+#route th:nth-child(2) { text-align: left; }
+#route [data-seconds="0"] td:nth-child(2) { color: var(--warn); }
+#route td:nth-child(2) small { color: var(--ink); font-weight: bold; }
+
+@media (max-width: 840px) {
+  .masthead { flex-wrap: wrap; padding-block: 18px; }
+  .masthead p { font-size: 1rem; }
+  nav { gap: 2px 16px; font-size: 0.9rem; }
+  .path-intro { grid-template-columns: 1fr; }
+  .timetable small { display: block; margin: 0; }
+  .timetable th, .timetable td { padding: 7px 5px; }
+}
+@media (max-width: 540px) {
+  .path-map text { font-size: 34px; stroke-width: 8px; }
+  .path-map circle { r: 10px; stroke-width: 4; }
+  .path-map .minor text, .path-map .length { display: none; }
+  .masthead img { width: 72%; max-width: 225px; }
+  nav { justify-content: space-between; gap: 2px; }
+  .finder-actions .ghost { border: none; padding: 3px 0; text-decoration: underline; }
+  h1 { font-size: min(8.3vw, 2.25rem); }
+  .timetable { font-size: clamp(0.76rem, 3.6vw, 1rem); line-height: 1.3; }
+  .timetable small { font-size: 0.94em; }
+  .timetable th, .timetable td { padding: 7px 2px; }
+  #route { table-layout: fixed; }
+  #route th:nth-child(1) { width: 28%; }
+  #route th:nth-child(2) { width: 23%; }
+  #route th:nth-child(3) { width: 20%; }
+  #route th:nth-child(4) { width: 11%; }
+  #route th:nth-child(5) { width: 18%; }
+  .timetable button { padding-block: 4px; }
+  #route small { overflow-wrap: anywhere; }
+  .timetable th { overflow-wrap: anywhere; }
+  #uk .timetable { font-size: clamp(0.7rem, 3.35vw, 1rem); }
+  #uk .timetable th:last-child { width: 15%; }
+}
+
+.eyes, .warning { border-left: 5px solid currentColor; padding: 8px 12px; max-width: 65ch; }
+.choices button { display: block; width: 100%; max-width: 420px; text-align: left; margin: 0 0 6px; }

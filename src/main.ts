@@ -1,12 +1,16 @@
-import {
-  MapLibreMap,
-  Marker,
-  NavigationControl,
-  ScaleControl,
-  type GeoJSONSource,
-  type MapMouseEvent,
-} from 'maplibre-gl';
-import './style.css';
+import type { MapLibreMap, Marker, GeoJSONSource, MapMouseEvent } from 'maplibre-gl';
+import { track } from './analytics';
+import { findPlace, places, uk, type Place } from './places';
+import { namesakes } from './namesakes';
+import './tool.css';
+import { clearAnswer, showAnswer } from '@face/client.ts';
+import { answerFrom, estimate } from '../site/answer.ts';
+import { travelTo, travelWarning } from '../site/facts.ts';
+import { eyeRule } from '../site/eyes.ts';
+import { escapeText, shortName } from '../site/live.ts';
+import { tellApart, withoutDoubles, type Hit } from './hits';
+import { LIMITS_MS, within } from './within';
+import { forgetMissingTiles } from './dem';
 
 import { statusAt, startTicker } from './countdown';
 import { installErrorHandlers } from './errors';
@@ -20,9 +24,15 @@ import {
 } from './buildings';
 import {
   circumstances,
+  clockZone,
   compassPoint,
-  formatTime,
+  formatTime as clock,
+  archive,
+  current,
+  coverage,
+  duration,
   observerAt,
+  peakTime,
   timeline,
   type Circumstances,
   type Frame,
@@ -39,30 +49,27 @@ import {
 } from './horizon';
 import { scanVisibility } from './shadegrid';
 import { renderSky } from './skyview';
-import {
-  eclipseWindow,
-  fetchCloudForecast,
-  meanCloud,
-  type CloudForecast,
-} from './weather';
+import { fetchCloudForecast, type ForecastResult } from './weather';
 
-/**
- * Open parkland south of Alexandra Palace: high ground with a clear western
- * horizon. Deliberately NOT the palace itself — that coordinate falls inside the
- * building footprint, and the example spot must not open on "move the pin".
- */
-const DEFAULT = { lat: 51.593, lng: -0.13 };
+const event = document.documentElement.hasAttribute('data-archive') ? archive : current;
+const formatTime = (d: Date) => clock(d, state.zone);
+track('$pageview');
 
 const TERRAIN_SOURCE = 'terrarium';
 
 interface State {
+  zone: string;
+  /** Another clock within about a kilometre, when the pin is beside such a border. */
+  otherZone: string | undefined;
+  /** From the coordinates, for travel advice. Unknown away from the path. */
+  country: string | undefined;
   lat: number;
   lng: number;
   label: string;
   profile: HorizonProfile | null;
   circ: Circumstances | null;
   frames: Frame[];
-  forecast: CloudForecast[] | null | undefined;
+  forecast: ForecastResult | undefined;
   /** 'pending' while querying, 'failed' if the query died, else how many were found. */
   buildings: 'pending' | 'failed' | number;
   /** The pin sits inside a footprint, so its own walls must not be modelled. */
@@ -81,7 +88,11 @@ interface State {
 }
 
 const state: State = {
-  ...DEFAULT,
+  lat: 0,
+  lng: 0,
+  zone: 'UTC',
+  otherZone: undefined,
+  country: undefined,
   label: '',
   profile: null,
   circ: null,
@@ -112,6 +123,25 @@ const playBtn = $<HTMLButtonElement>('#play');
 const recordBtn = $<HTMLButtonElement>('#record');
 const shareBtn = $<HTMLButtonElement>('#share');
 const hintEl = $('#finder-hint');
+const faceEl = document.querySelector<HTMLElement>('#face-answer');
+
+/** One of our own towns, if these are its coordinates. The only way a spot gets a town's name. */
+const townAt = (lat: number, lng: number): Place | undefined =>
+  places.find(p => Math.abs(p.lat - lat) < 1e-5 && Math.abs(p.lng - lng) < 1e-5);
+
+/** "Granada, Spain", "London, UK", "Gibraltar". */
+const townName = (p: Place) => (p.name === p.country ? p.name : `${p.name}, ${p.country}`);
+
+const spotName = () => `this spot (${state.lat.toFixed(4)}, ${state.lng.toFixed(4)})`;
+
+/** The face's own answer. It gets the same figures the report is written from. */
+function tellFace(c: Circumstances | null) {
+  if (!faceEl || event !== current) return;
+  const name = escapeText(state.label ? shortName(state.label) : spotName());
+  const town = townAt(state.lat, state.lng);
+  showAnswer(faceEl, c && answerFrom(c, state.zone, name, state.frames), town,
+    town ? { before: travelWarning(town.name), after: '' } : travelTo(state.country));
+}
 
 // ---------------------------------------------------------------- permalink
 
@@ -119,33 +149,28 @@ const hintEl = $('#finder-hint');
  * The location lives in the URL hash, so any spot can be linked and shared, and
  * refresh/back behave the way people expect.
  */
-function readHash(): {
-  lat: number;
-  lng: number;
-  label?: string;
-  nearHeight?: number;
-  nearDistance?: number;
-} | null {
+interface Near { height: number; distance: number }
+
+/** A number written out in full. `Number('')` is 0, which would be a spot in the Atlantic. */
+const plainNumber = (s: string | null) => (s !== null && /^-?\d{1,3}(\.\d+)?$/.test(s) ? Number(s) : NaN);
+
+/** Null when the address holds no spot at all, such as `#safety`. A spot that can't be read is `broken`. */
+function readHash(): { lat: number; lng: number; near: Near } | 'broken' | null {
   const h = new URLSearchParams(location.hash.replace(/^#/, ''));
-  const latRaw = h.get('lat');
-  const lngRaw = h.get('lng');
-  // Must test for absence explicitly: Number(null) is 0, not NaN, so a missing
-  // hash would otherwise read as a valid position in the Atlantic at 0°,0°.
-  if (latRaw === null || lngRaw === null) return null;
+  const lat = plainNumber(h.get('lat'));
+  const lng = plainNumber(h.get('lng'));
+  if (!h.has('lat') && !h.has('lng')) return null;
+  if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return 'broken';
 
-  const lat = Number(latRaw);
-  const lng = Number(lngRaw);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-
-  const nh = Number(h.get('nh'));
-  const nd = Number(h.get('nd'));
+  // Older links also carry a name (`at`). It is left unread: anybody can write one, and the
+  // name of a spot comes from its coordinates.
+  const nh = plainNumber(h.get('nh'));
+  const nd = plainNumber(h.get('nd'));
   return {
     lat,
     lng,
-    label: h.get('at') ?? undefined,
-    nearHeight: Number.isFinite(nh) && nh > 0 ? nh : undefined,
-    nearDistance: Number.isFinite(nd) && nd > 0 ? nd : undefined,
+    // Kept within what the sliders can show, or the page would describe something nobody can see or change.
+    near: { height: nh > 0 ? Math.min(30, nh) : 0, distance: nd > 0 ? Math.min(200, Math.max(3, nd)) : 20 },
   };
 }
 
@@ -160,11 +185,12 @@ function readHash(): {
  * and network fetch mid-drag. `replaceState` fires no event at all, so the whole
  * race disappears along with the history spam.
  */
-function writeHash(lat: number, lng: number, label: string) {
+function writeHash(lat: number, lng: number) {
   const h = new URLSearchParams();
   h.set('lat', lat.toFixed(5));
   h.set('lng', lng.toFixed(5));
-  if (label) h.set('at', label);
+  // Coordinates only. A search returns a full address, which would put somebody's home by
+  // name in a link they pass on.
   if (state.nearHeight > 0) {
     h.set('nh', String(state.nearHeight));
     h.set('nd', String(state.nearDistance));
@@ -173,113 +199,151 @@ function writeHash(lat: number, lng: number, label: string) {
 }
 
 // Only fires for navigation we did not cause — a pasted link, or back/forward.
-window.addEventListener('hashchange', () => {
+window.addEventListener('hashchange', followHash);
+
+function followHash() {
   const h = readHash();
-  if (h) {
-    marker.setLngLat([h.lng, h.lat]);
-    map.flyTo({ center: [h.lng, h.lat] });
-    void update(h.lat, h.lng, h.label ?? '');
+  if (!h) return;
+  clearSearchBox();
+  if (h === 'broken') {
+    startOver();
+    setHint('That link is broken: it holds no spot we can read. Type a town or a postcode instead.');
+    return;
   }
-});
+  goTo(h.lat, h.lng, '', h.near);
+}
 
 // ---------------------------------------------------------------- map
 
-const start = readHash() ?? DEFAULT;
+let map: MapLibreMap | undefined;
+let marker: Marker | undefined;
+let mapRequested = false;
 
-const map = new MapLibreMap({
-  container: 'map',
-  style: 'https://tiles.openfreemap.org/styles/liberty',
-  center: [start.lng, start.lat],
-  zoom: 14,
-  pitch: 55,
-  maxPitch: 85,
-  attributionControl: { compact: true },
-  // Without this the map's touch-action: none swallows one-finger scrolling and
-  // the page reads as frozen on a phone. Two fingers still pan; a tap still drops
-  // the pin. On desktop it also stops the wheel hijacking page scroll.
-  cooperativeGestures: true,
-});
-
-if (import.meta.env.DEV) {
-  // Test hooks: the map needs a visible tab to render (Chrome throttles
-  // requestAnimationFrame when hidden), so automated checks drive `update`
-  // directly. See maptest.html for verifying the map itself.
-  Object.assign(window, { __map: map, __update: update, __state: state });
+async function loadMap() {
+  if (mapRequested) return;
+  mapRequested = true;
+  try {
+    const lib = await import('maplibre-gl');
+    await import('maplibre-gl/dist/maplibre-gl.css');
+    createMap(lib);
+  } catch {
+    noteMap('The map didn’t load. You can still check a town or postcode.');
+  }
 }
 
-map.on('error', (e) => {
-  // Basemap problems must not take the whole tool down — the eclipse maths and
-  // the sky view work without it.
-  console.error('[map]', (e as { error?: Error }).error?.message ?? e);
-});
+const mapNote = $('#map-note');
+function noteMap(message: string) {
+  mapNote.textContent = message;
+  mapNote.hidden = !message;
+}
 
-map.addControl(new NavigationControl({ visualizePitch: true }), 'top-right');
-map.addControl(new ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-left');
-
-const marker = new Marker({ color: '#ffb84d', draggable: true })
-  .setLngLat([start.lng, start.lat])
-  .addTo(map);
-
-map.on('load', () => {
-  map.addSource(TERRAIN_SOURCE, {
-    type: 'raster-dem',
-    tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
-    tileSize: 256,
-    encoding: 'terrarium',
-    maxzoom: 13,
-    attribution: 'Terrain: <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a>',
-  });
-  map.setTerrain({ source: TERRAIN_SOURCE, exaggeration: 1.3 });
-
-  map.addSource('sightline', { type: 'geojson', data: emptyFC() });
-  map.addLayer({
-    id: 'sightline',
-    type: 'line',
-    source: 'sightline',
-    paint: {
-      'line-color': '#ffb84d',
-      'line-width': 3,
-      'line-dasharray': [2, 1.5],
-      'line-opacity': 0.9,
-    },
+function createMap({ MapLibreMap, Marker, NavigationControl, ScaleControl }: typeof import('maplibre-gl')) {
+  const instance = new MapLibreMap({
+    container: 'map',
+    style: 'https://tiles.openfreemap.org/styles/liberty',
+    center: [state.lng, state.lat],
+    zoom: 14,
+    pitch: 55,
+    maxPitch: 85,
+    attributionControl: { compact: true },
+    // Without this the map's touch-action: none swallows one-finger scrolling and
+    // the page reads as frozen on a phone. Two fingers still pan; a tap still drops
+    // the pin. On desktop it also stops the wheel hijacking page scroll.
+    cooperativeGestures: true,
   });
 
-  map.addSource('shade-grid', { type: 'geojson', data: emptyFC() });
-  map.addLayer(
-    {
-      id: 'shade-grid',
-      type: 'fill',
-      source: 'shade-grid',
-      paint: {
-        // Same thresholds as the written verdict, so the map and the text can
-        // never disagree about what counts as a clear view.
-        // `step` stops are inclusive (>=) but the written verdict is strict (> 0,
-        // > 3), so the stops are nudged a hair past the boundary. Otherwise a
-        // clearance of exactly 0.00 painted amber while the words said blocked.
-        'fill-color': ['step', ['get', 'clearance'], '#f87171', 0.001, '#fbbf24', 3.001, '#4ade80'],
-        // Low enough that roads and field boundaries still read underneath —
-        // people need to recognise the place, not just the colour.
-        'fill-opacity': 0.45,
-      },
-    },
-    // Under the sightline, so the bearing to the Sun stays legible over the grid.
-    'sightline',
+  if (import.meta.env.DEV) {
+    // Test hooks: the map needs a visible tab to render (Chrome throttles
+    // requestAnimationFrame when hidden), so automated checks drive `update`
+    // directly. See maptest.html for verifying the map itself.
+    Object.assign(window, { __map: instance, __update: update, __state: state });
+  }
+
+  const late = setTimeout(
+    () => noteMap('The map service hasn’t answered. The answer above doesn’t need the map.'),
+    LIMITS_MS.map,
   );
+  instance.on('load', () => {
+    clearTimeout(late);
+    noteMap('');
+  });
 
-  if (state.circ) drawSightline(state.lat, state.lng, state.circ.peak.sun.azimuth);
-});
+  instance.on('error', (e) => {
+    // Basemap problems must not take the whole tool down — the eclipse maths and
+    // the sky view work without it.
+    console.error('[map]', (e as { error?: Error }).error?.message ?? e);
+  });
 
-map.on('click', (e: MapMouseEvent) => {
-  marker.setLngLat(e.lngLat);
-  clearSearchBox();
-  void update(e.lngLat.lat, e.lngLat.lng, '');
-});
+  instance.addControl(new NavigationControl({ visualizePitch: true }), 'top-right');
+  instance.addControl(new ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-left');
 
-marker.on('dragend', () => {
-  const { lat, lng } = marker.getLngLat();
-  clearSearchBox();
-  void update(lat, lng, '');
-});
+  const pin = new Marker({ color: '#ffb84d', draggable: true })
+    .setLngLat([state.lng, state.lat])
+    .addTo(instance);
+  map = instance;
+  marker = pin;
+  findBtn.hidden = false;
+
+  instance.on('load', () => {
+    instance.addSource(TERRAIN_SOURCE, {
+      type: 'raster-dem',
+      tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+      tileSize: 256,
+      encoding: 'terrarium',
+      maxzoom: 13,
+      attribution: 'Terrain: <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a>',
+    });
+    instance.setTerrain({ source: TERRAIN_SOURCE, exaggeration: 1.3 });
+
+    instance.addSource('sightline', { type: 'geojson', data: emptyFC() });
+    instance.addLayer({
+      id: 'sightline',
+      type: 'line',
+      source: 'sightline',
+      paint: {
+        'line-color': '#ffb84d',
+        'line-width': 3,
+        'line-dasharray': [2, 1.5],
+        'line-opacity': 0.9,
+      },
+    });
+
+    instance.addSource('shade-grid', { type: 'geojson', data: emptyFC() });
+    instance.addLayer(
+      {
+        id: 'shade-grid',
+        type: 'fill',
+        source: 'shade-grid',
+        paint: {
+          // Same thresholds as the written verdict, so the map and the text can
+          // never disagree about what counts as a clear view.
+          // `step` stops are inclusive (>=) but the written verdict is strict (> 0,
+          // > 3), so the stops are nudged a hair past the boundary. Otherwise a
+          // clearance of exactly 0.00 painted amber while the words said blocked.
+          'fill-color': ['step', ['get', 'clearance'], '#f87171', 0.001, '#fbbf24', 3.001, '#4ade80'],
+          // Low enough that roads and field boundaries still read underneath —
+          // people need to recognise the place, not just the colour.
+          'fill-opacity': 0.45,
+        },
+      },
+      // Under the sightline, so the bearing to the Sun stays legible over the grid.
+      'sightline',
+    );
+
+    if (state.circ) drawSightline(state.lat, state.lng, state.circ.peak.sun.azimuth);
+  });
+
+  instance.on('click', (e: MapMouseEvent) => {
+    clearSearchBox();
+    void update(e.lngLat.lat, e.lngLat.wrap().lng, '');
+  });
+
+  pin.on('dragend', () => {
+    const { lat, lng } = pin.getLngLat().wrap();
+    clearSearchBox();
+    void update(lat, lng, '');
+  });
+}
 
 function clearSearchBox() {
   const el = document.querySelector<HTMLInputElement>('#place-search');
@@ -291,7 +355,7 @@ function emptyFC() {
 }
 
 function drawSightline(lat: number, lng: number, azimuth: number) {
-  const src = map.getSource('sightline') as GeoJSONSource | undefined;
+  const src = map?.getSource('sightline') as GeoJSONSource | undefined;
   if (!src) return;
   const far = destination(lat, lng, azimuth, 6000);
   src.setData({
@@ -309,35 +373,109 @@ function drawSightline(lat: number, lng: number, azimuth: number) {
 // ---------------------------------------------------------------- update cycle
 
 let generation = 0;
+/** The number of the request for the visitor's location that is still wanted, or 0. */
+let locating = 0;
 
-async function update(lat: number, lng: number, label = '') {
-  const gen = ++generation;
+/** Nothing on the page may still speak about the last spot once somebody asks about another. */
+function forgetAnswer() {
+  lookup?.abort();
+  locating = 0;
+  generation++;
   stopPlayback();
+  state.circ = null;
+  state.frames = [];
+  state.baseProfile = state.profile = null;
+  state.forecast = undefined;
+  statusEl.hidden = true;
+  reportEl.innerHTML = '';
+  if (faceEl) clearAnswer(faceEl);
+  offer('', []);
+}
+
+/** A new search: the old answer, its picture, its link and its panels go before anything is looked up. */
+function startOver() {
+  forgetAnswer();
+  setHint('');
+  $('.layout').hidden = true;
+  history.replaceState(null, '', location.pathname + location.search);
+}
+
+/**
+ * `near` is what a link says stands in front of the visitor. Without it, whatever they entered
+ * stays with the spot they entered it for and is gone at the next one.
+ */
+async function update(lat: number, lng: number, label = '', near?: Near) {
+  forgetAnswer();
+  const gen = generation;
+  const town = townAt(lat, lng);
+  if (town) {
+    ({ lat, lng } = town);
+    label = townName(town);
+  }
+  if (near || lat !== state.lat || lng !== state.lng) {
+    state.nearHeight = near?.height ?? 0;
+    state.nearDistance = near?.distance ?? 20;
+    state.nearAnswered = state.nearHeight > 0;
+    syncNearFieldUI();
+  }
   dropShadeGridIfElsewhere(lat, lng);
+  $('.layout').hidden = false;
+  marker?.setLngLat([lng, lat]);
+  void loadMap();
   state.lat = lat;
   state.lng = lng;
   state.label = label;
-  state.forecast = undefined;
+  state.otherZone = undefined;
+  state.country = undefined;
   state.buildings = 'pending';
   state.insideBuilding = false;
-  // Cleared so a scan cannot run against the previous location's geometry while
-  // the new one is still being worked out.
-  state.circ = null;
-  writeHash(lat, lng, label);
+  $('.sky-panel').hidden = true;
+  (map?.getSource('sightline') as GeoJSONSource | undefined)?.setData(emptyFC());
+  writeHash(lat, lng);
 
-  reportEl.innerHTML = '<p class="spinner">Working out the hills around you…</p>';
-
-  // A first pass at sea level tells us which slice of sky to profile.
-  const rough = circumstances(observerAt(lat, lng, 0));
+  const rough = circumstances(observerAt(lat, lng, 0), event);
   if (!rough) {
-    reportEl.innerHTML = '<p class="placeholder">No solar eclipse is visible from here on 12 August 2026.</p>';
+    reportEl.innerHTML = whereamiHtml() + `<p>No solar eclipse is visible here on ${event.name}.</p>`;
+    tellFace(null);
     return;
   }
+
+  // Our own towns carry their zone, so they still work without a connection.
+  if (town) {
+    state.zone = town.zone;
+  } else {
+    reportEl.innerHTML = whereamiHtml() + '<p class="spinner">Finding the local time…</p>';
+    try {
+      const { zoneAt, otherClock, countryAt } = await within(LIMITS_MS.clocks, () => import('./zones'));
+      if (gen !== generation) return;
+      state.zone = zoneAt(lat, lng);
+      state.country = countryAt(lat, lng);
+      state.otherZone = otherClock(lat, lng, rough.peak.time);
+    } catch {
+      if (gen !== generation) return;
+      reportEl.innerHTML = whereamiHtml() + '<p>The local time could not be loaded. Check your connection and try again.</p>';
+      return;
+    }
+  }
+  const waiting = () => {
+    reportEl.innerHTML = summary(rough) + '<p class="spinner">Checking the hills…</p>' + forecastHtml();
+  };
+  waiting();
+  tellFace(rough);
+
+  // The forecast needs nothing but the spot, so it doesn't wait for the hills or fail with them.
+  void fetchCloudForecast(lat, lng, event.date, rough).then((f) => {
+    if (gen !== generation) return;
+    state.forecast = f;
+    if (state.profile) renderReport();
+    else waiting();
+  });
 
   const azimuths = [rough.partialBegin, rough.peak, rough.partialEnd]
     .filter(Boolean)
     .map((f) => (f as Frame).sun.azimuth);
 
+  forgetMissingTiles();
   const terrain = await computeHorizon(lat, lng, {
     fromAzimuth: Math.floor(Math.min(...azimuths)) - 20,
     toAzimuth: Math.ceil(Math.max(...azimuths)) + 20,
@@ -347,8 +485,8 @@ async function update(lat: number, lng: number, label = '') {
 
   // Redo the astronomy now that we know how high the ground actually is.
   const observer = observerAt(lat, lng, terrain.groundElevation);
-  const circ = circumstances(observer);
-  if (!circ) return;
+  const circ = circumstances(observer, event) ?? rough;
+  $('.sky-panel').hidden = false;
 
   state.baseProfile = terrain;
   state.profile = applyNearField(terrain);
@@ -357,21 +495,19 @@ async function update(lat: number, lng: number, label = '') {
 
   timeInput.max = String(state.frames.length - 1);
   state.frameIndex = state.frames.reduce(
-    (best, f, i) => (f.obscuration > state.frames[best].obscuration ? i : best),
+    (best, f, i) => (Math.abs(+f.time - +circ.peak.time) < Math.abs(+state.frames[best].time - +circ.peak.time) ? i : best),
     0,
   );
   timeInput.value = String(state.frameIndex);
 
   drawSightline(lat, lng, circ.peak.sun.azimuth);
+  tellFace(circ);
   renderReport();
   renderCurrentFrame();
 
-  // Buildings and weather refine the answer; neither blocks the first paint.
-  void fetchCloudForecast(lat, lng).then((f) => {
-    if (gen !== generation) return;
-    state.forecast = f;
-    renderReport();
-  });
+  // Buildings refine the answer and don't block the first paint. Without the ground's own
+  // height there is nothing to stand them on.
+  if (terrain.coverage < 0.95) return;
 
   void (async () => {
     const buildings = await fetchBuildings(lat, lng, BUILDING_RADIUS_M);
@@ -437,7 +573,7 @@ function contactRow(label: string, frame: Frame | null, profile: HorizonProfile)
   return `
     <tr>
       <td>${label}</td>
-      <td>${formatTime(frame.time)}</td>
+      <td>${clock(frame.time, state.zone, true)}</td>
       <td>${frame.sun.altitude.toFixed(1)}°</td>
       <td>${frame.sun.azimuth.toFixed(0)}° ${compassPoint(frame.sun.azimuth)}</td>
       <td class="${clearanceClass(cl)}">${cl > 0 ? '+' : ''}${cl.toFixed(1)}° ${clearanceWord(cl)}</td>
@@ -449,16 +585,8 @@ function contactRow(label: string, frame: Frame | null, profile: HorizonProfile)
  * confident green verdict that is silently about a park in London.
  */
 function whereamiHtml(): string {
-  const isExample =
-    !state.label && state.lat === DEFAULT.lat && state.lng === DEFAULT.lng;
-  if (isExample) {
-    return `<p class="whereami example">Example spot: Alexandra Palace, London —
-      enter your address above to check yours.</p>`;
-  }
-  const where = state.label
-    ? escapeHtml(state.label)
-    : `Pin you dropped: ${state.lat.toFixed(4)}, ${state.lng.toFixed(4)}`;
-  return `<p class="whereami">${where}</p>`;
+  const where = state.label || `The spot at ${state.lat.toFixed(4)}, ${state.lng.toFixed(4)}`;
+  return `<p class="whereami">${escapeText(where)}</p>`;
 }
 
 /** Say what we actually checked — never imply buildings were included when they weren't. */
@@ -470,19 +598,59 @@ function buildingsNote(): string {
   }
   if (state.buildings === 'failed') {
     return `Couldn't load building data (the map server is busy), so this is terrain only and may
-      be too optimistic in a town. <button type="button" id="retry-buildings">Try again</button>`;
+      be too optimistic in a town. <button type="button" data-retry>Try again</button>`;
   }
   if (state.buildings === 0) return `No buildings mapped within ${BUILDING_RADIUS_M} m.`;
   return `Skyline includes ${state.buildings.toLocaleString()} OpenStreetMap buildings within
     ${BUILDING_RADIUS_M} m.`;
 }
 
+function zoneName(zone: string, at: Date) {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: clockZone(zone, at), timeZoneName: 'short',
+  }).formatToParts(at).find(part => part.type === 'timeZoneName')?.value;
+}
+
+function summary(c: Circumstances) {
+  const main = c.edge || !c.totalBegin ? c.peak.time : c.totalBegin.time;
+  const view = c.edge
+    ? `On the edge of the path: you may miss totality. Most covered at about ${peakTime(c, state.zone)}`
+    : c.totalBegin
+    ? `Total for about ${duration(c.totalSeconds)} from about ${clock(c.totalBegin.time, state.zone, true)}`
+    : `Partial: ${coverage(c.peakObscuration)} covered at about ${c.peakAt ? `${c.peakAt}, ` : ''}${peakTime(c, state.zone)}`;
+  return `${whereamiHtml()}<strong>${view} ${zoneName(state.zone, main)}</strong>
+    ${c.edge ? '<p>This spot is outside NASA’s limits for totality or within 3 km of them. Further into the path is surer.</p>' : ''}
+    ${state.otherZone ? `<p>Clocks change at a border about a kilometre from here. On the other side this is
+      ${clock(main, state.otherZone)} ${zoneName(state.otherZone, main)}. Check which side you’ll be on.</p>` : ''}
+    ${eyeRule(Boolean(c.totalBegin) && !c.edge)}
+    <p class="estimate">${estimate({ ...c, dark: Boolean(c.totalBegin) && !c.edge })} <a href="#safety">More on watching safely</a></p>`;
+}
+
+/** The rows, the reason there are none, or nothing when it isn't the week for it. */
+function forecastHtml(): string {
+  const { forecast } = state;
+  if (forecast === 'failed') return '<p class="note">The cloud forecast service didn’t answer. Try again later.</p>';
+  if (!Array.isArray(forecast)) return '';
+  return `
+      <h3 class="section">Cloud forecast from Open-Meteo</h3>
+      <table class="contacts">
+        <thead><tr><th>Local time</th><th>Cloud cover</th></tr></thead>
+        <tbody>${forecast.map(f => `<tr><td>${formatTime(f.time)}</td><td>${f.totalCloud}%</td></tr>`).join('')}</tbody>
+      </table>`;
+}
+
 function renderReport() {
-  const { circ, profile, forecast } = state;
+  const { circ, profile } = state;
   if (!circ || !profile) return;
 
+  if (profile.coverage < 0.95) {
+    reportEl.innerHTML = summary(circ) +
+      `<p class="unchecked"><strong>We couldn’t check the hills or buildings.</strong> The height service didn’t answer,
+        so we don’t know whether anything there hides the Sun. That is not a no, and the times above don’t depend on it.
+        The picture assumes an open view. <button type="button" data-retry>Try again</button></p>` + forecastHtml();
+    return;
+  }
   const peakClear = clearance(profile, circ.peak.sun.azimuth, circ.peak.sun.altitude);
-  const pct = (circ.peakObscuration * 100).toFixed(1);
   const blocker = obstructionAt(profile, circ.peak.sun.azimuth);
   const blockerWord =
     blocker?.source === 'assumed'
@@ -519,21 +687,18 @@ function renderReport() {
     headline = 'No — not from here';
     detail = `The Sun stays behind ${blockerWord}${
       blocker ? ` about ${Math.round(blocker.distance)} m away` : ''
-    } for the whole eclipse. You need somewhere with an open view to the west, where the Sun sets.`;
-  } else if (peakClear <= 0) {
-    const lostAt = state.frames[lastVis];
-    const lateBlocker = obstructionAt(profile, lostAt.sun.azimuth);
-    const lateWord =
-      lateBlocker?.source === 'assumed'
-        ? 'what you described'
-        : lateBlocker?.source === 'building'
-        ? 'a building'
-        : 'high ground';
+    } for the whole eclipse. You need somewhere with a clear view towards ${compassPoint(circ.peak.sun.azimuth)}.`;
+  } else if (circ.peakAt) {
     tone = 'warn';
-    headline = `${Math.round(bestVis * 100)}% — then it disappears`;
-    detail = `You'll see the first ${minutesBetween(state.frames[0].time, lostAt.time)} minutes,
-      reaching ${Math.round(bestVis * 100)}% covered. Then the Sun slips behind ${lateWord} at
-      ${formatTime(lostAt.time)}, before the deepest point.`;
+    headline = `Most covered at ${circ.peakAt}`;
+    detail = `${circ.peakAt === 'sunset'
+      ? 'The Sun sets while the Moon is still moving across it.'
+      : 'The deepest part is over before the Sun rises.'} You may see up to ${coverage(bestVis)} covered
+      above your skyline. You need an open view towards ${compassPoint(circ.peak.sun.azimuth)}.`;
+  } else if (peakClear <= 0) {
+    tone = 'warn';
+    headline = 'Hidden at maximum';
+    detail = `You may still see up to ${coverage(bestVis)} covered when the Sun clears ${blockerWord}.`;
   } else if (peakClear < 3) {
     tone = 'warn';
     headline = 'Maybe — it will be close';
@@ -542,11 +707,9 @@ function renderReport() {
     } held at arm's length. Anything you haven't told us about will hide it.`;
   } else {
     tone = 'good';
-    headline = `Yes — ${pct}% of the Sun covered`;
-    detail = `The Sun sits ${peakClear.toFixed(0)}° above your skyline at the deepest point, so ${
-      checkedBuildings ? 'the hills and buildings' : "the hills"
-    } won't get in the way${checkedBuildings ? '' : " — we couldn't check buildings here"}.
-      It won't go dark: expect a strange, flat, dimmed evening light.`;
+    headline = 'Clear at maximum';
+    detail = `The Sun sits ${peakClear.toFixed(0)}° above the skyline at maximum.
+      We checked ${checkedBuildings ? 'the hills and mapped buildings' : 'the hills'}.`;
 
     // Clear at maximum but lost before the end is worth saying out loud.
     if (lastVis < state.frames.length - 1) {
@@ -565,29 +728,25 @@ function renderReport() {
       any map — tell us what you can actually see, below.`;
   }
 
-  const cloud = forecast ? meanCloud(forecast) : null;
-  const window = forecast ? eclipseWindow(forecast) : [];
-
   reportEl.innerHTML = `
+    ${summary(circ)}
     <div class="verdict ${tone}">
       <span class="big">${headline}</span>
       <p>${detail}</p>
     </div>
 
-    ${whereamiHtml()}
-
     <div class="stat-row">
       <div class="stat">
-        <div class="label">Maximum at</div>
-        <div class="value">${formatTime(circ.peak.time)}</div>
+        <div class="label">${circ.peakAt ? 'Most covered' : 'Maximum at'}</div>
+        <div class="value">${peakTime(circ, state.zone)}</div>
       </div>
       <div class="stat">
-        <div class="label">Look towards</div>
+        <div class="label">Sun’s direction</div>
         <div class="value">${compassPoint(circ.peak.sun.azimuth)} ${circ.peak.sun.azimuth.toFixed(0)}°</div>
       </div>
       <div class="stat">
         <div class="label">Sun altitude</div>
-        <div class="value">${circ.peak.sun.altitude.toFixed(1)}°</div>
+        <div class="value">${Math.max(0, circ.peak.sun.altitude).toFixed(1)}°</div>
       </div>
       <div class="stat">
         <div class="label">Ground height</div>
@@ -595,15 +754,17 @@ function renderReport() {
       </div>
     </div>
 
-    <h3 class="section">Timings (BST)</h3>
+    <h3 class="section">Timings (${state.zone})</h3>
     <table class="contacts">
       <thead>
         <tr><th>Stage</th><th>Time</th><th>Alt</th><th>Bearing</th><th>Sky clearance</th></tr>
       </thead>
       <tbody>
-        ${contactRow('First contact', circ.partialBegin, profile)}
-        ${contactRow('Maximum', circ.peak, profile)}
-        ${contactRow('Last contact', circ.partialEnd, profile)}
+        ${contactRow(circ.sunrise ? 'Sunrise' : 'First contact', circ.partialBegin, profile)}
+        ${contactRow(circ.edge ? 'Totality may start' : 'Totality starts', circ.totalBegin, profile)}
+        ${circ.peakAt ? '' : contactRow('Maximum', circ.peak, profile)}
+        ${contactRow(circ.edge ? 'Totality may end' : 'Totality ends', circ.totalEnd, profile)}
+        ${contactRow(circ.sunset ? 'Sunset' : 'Last contact', circ.partialEnd, profile)}
       </tbody>
     </table>
     <p class="note">${buildingsNote()}${
@@ -612,46 +773,13 @@ function renderReport() {
         : ''
     }</p>
 
-    <h3 class="section">Cloud forecast</h3>
-    ${
-      forecast === undefined
-        ? '<p class="spinner">Loading forecast…</p>'
-        : cloud === null
-        ? '<p class="placeholder">Forecast unavailable.</p>'
-        : `<div class="stat" style="margin-bottom:8px">
-             <div class="label">Mean cloud cover, 18:00–21:00</div>
-             <div class="value">${cloud.toFixed(0)}%</div>
-             <div class="cloud-bar" style="margin-top:6px"><span style="width:${cloud}%"></span></div>
-           </div>
-           <table class="contacts">
-             <thead><tr><th>Hour</th><th>Total</th><th>Low</th><th>Visibility</th></tr></thead>
-             <tbody>
-               ${window
-                 .map(
-                   (f) => `<tr>
-                     <td>${f.time.slice(11, 16)}</td>
-                     <td>${f.totalCloud}%</td>
-                     <td>${f.lowCloud}%</td>
-                     <td>${f.visibilityKm.toFixed(0)} km</td>
-                   </tr>`,
-                 )
-                 .join('')}
-             </tbody>
-           </table>
-           <p class="note">Forecasts this far out are indicative. Re-check on the day.</p>`
-    }
+    ${forecastHtml()}
   `;
 }
 
-function escapeHtml(s: string): string {
-  const d = document.createElement('div');
-  d.textContent = s;
-  return d.innerHTML;
-}
-
-// The buildings note can render a retry button; delegate so it survives re-renders.
+// The report can hold a "Try again" button; delegate so it survives re-renders.
 reportEl.addEventListener('click', (e) => {
-  if ((e.target as HTMLElement)?.id === 'retry-buildings') {
+  if ((e.target as HTMLElement)?.dataset?.retry !== undefined) {
     void update(state.lat, state.lng, state.label);
   }
 });
@@ -668,23 +796,24 @@ function renderCurrentFrame() {
   const centerAltitude =
     top - bottom <= state.verticalSpan ? (top + bottom) / 2 : frame.sun.altitude;
 
-  renderSky(skyCanvas, state.profile, frame, {
+  const profile = state.profile && state.profile.coverage >= 0.95 ? state.profile : null;
+  renderSky(skyCanvas, profile, frame, {
     centerAzimuth: frame.sun.azimuth,
     centerAltitude,
     verticalSpanDeg: state.verticalSpan,
     assumedAltitude:
-      state.nearHeight > 0 && state.profile
-        ? nearFieldAltitude(state.profile, state.nearHeight, state.nearDistance)
+      state.nearHeight > 0 && profile
+        ? nearFieldAltitude(profile, state.nearHeight, state.nearDistance)
         : undefined,
   });
 
-  const cl = state.profile
-    ? clearance(state.profile, frame.sun.azimuth, frame.sun.altitude)
+  const cl = profile
+    ? clearance(profile, frame.sun.azimuth, frame.sun.altitude)
     : frame.sun.altitude;
 
   timeLabel.value =
-    `${formatTime(frame.time)}  ·  ${(frame.obscuration * 100).toFixed(1)}% covered` +
-    (cl <= 0 ? '  ·  hidden' : '');
+    `${formatTime(frame.time)}, ${coverage(frame.obscuration)} covered` +
+    (cl <= 0 ? ', hidden' : '');
 }
 
 let framePending = 0;
@@ -797,7 +926,7 @@ recordBtn.addEventListener('click', () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `eclipse-2026-${state.lat.toFixed(3)}_${state.lng.toFixed(3)}.webm`;
+    a.download = `eclipse-${event.date}.webm`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
 
@@ -817,6 +946,8 @@ recordBtn.addEventListener('click', () => {
 // ---------------------------------------------------------------- share
 
 shareBtn.addEventListener('click', async () => {
+  // Section links use the fragment too. Rebuild the pin before sharing.
+  writeHash(state.lat, state.lng);
   const url = location.href;
   try {
     if (navigator.share) {
@@ -835,91 +966,139 @@ shareBtn.addEventListener('click', async () => {
 
 const searchForm = $<HTMLFormElement>('#search-form');
 const searchInput = $<HTMLInputElement>('#place-search');
-const resultsEl = $<HTMLUListElement>('#search-results');
-let searchTimer: number | undefined;
+let lookup: AbortController | undefined;
 
 function setHint(msg: string) {
   hintEl.textContent = msg;
 }
 
-interface Hit { lat: string; lon: string; display_name: string }
-
-async function geocode(q: string): Promise<Hit[]> {
-  const url = new URL('https://nominatim.openstreetmap.org/search');
-  url.searchParams.set('format', 'json');
-  url.searchParams.set('q', q);
-  url.searchParams.set('limit', '6');
-  url.searchParams.set('countrycodes', 'gb,ie');
-  url.searchParams.set('addressdetails', '0');
-  const res = await fetch(url, { headers: { Accept: 'application/json' } });
-  if (!res.ok) return [];
-  return res.json();
+const sort = document.querySelector<HTMLSelectElement>('#sort');
+if (sort) {
+  const body = $('#route tbody');
+  const rows = Array.from(body.children) as HTMLTableRowElement[];
+  sort.addEventListener('change', () => {
+    const key = sort.value;
+    const ordered = key === 'route' ? rows : [...rows].sort((a, b) =>
+      Number(b.dataset[key]) - Number(a.dataset[key]));
+    body.replaceChildren(...ordered);
+  });
 }
 
-function shortLabel(displayName: string): string {
-  return displayName.split(',').slice(0, 3).join(',').trim();
-}
-
-function showResults(hits: Hit[]) {
-  resultsEl.innerHTML = hits
-    .map(
-      (h) =>
-        `<li role="option" data-lat="${h.lat}" data-lon="${h.lon}" data-label="${escapeHtml(
-          shortLabel(h.display_name),
-        )}">${escapeHtml(h.display_name)}</li>`,
-    )
-    .join('');
-  resultsEl.hidden = hits.length === 0;
-}
+document.querySelectorAll<HTMLButtonElement>('[data-town]').forEach(button => {
+  button.addEventListener('click', () => {
+    searchInput.value = button.dataset.town!;
+    searchForm.requestSubmit();
+    // Not the search box: focusing it opens the keyboard over the answer on a phone.
+    $('#spot').scrollIntoView();
+    $('#report-title').focus({ preventScroll: true });
+  });
+});
 
 searchInput.addEventListener('input', () => {
-  window.clearTimeout(searchTimer);
-  const q = searchInput.value.trim();
-  if (q.length < 3) {
-    resultsEl.hidden = true;
+  lookup?.abort();
+  locating = 0;
+  setHint('');
+  offer('', []);
+});
+
+/** What each button on offer does, in the order they stand. */
+let offered: (() => void)[] = [];
+const choicesEl = $('#search-choices');
+
+/** Ask which place was meant, or offer a wider search. An empty list takes the buttons away. */
+function offer(question: string, buttons: { text: string; go: () => void }[]) {
+  offered = buttons.map(b => b.go);
+  choicesEl.innerHTML = buttons.map((b, i) => `<button type="button" data-choice="${i}">${escapeText(b.text)}</button>`).join('');
+  choicesEl.hidden = !buttons.length;
+  if (question) setHint(question);
+}
+
+choicesEl.addEventListener('click', (e) => {
+  const choice = (e.target as HTMLElement).dataset?.choice;
+  if (choice !== undefined) offered[Number(choice)]?.();
+});
+
+function askWhich(q: string, hits: Hit[]) {
+  const names = tellApart(hits);
+  offer(`There is more than one “${q}”. Which one do you mean?`, hits.map((h, i) => ({
+    text: names[i],
+    go: () => goTo(h.lat, h.lng, h.label),
+  })));
+}
+
+/**
+ * Ask OpenStreetMap. One clear place is answered, several are offered, and none is said to be none.
+ * `another` is for somebody who has just said that the obvious place isn't theirs.
+ */
+async function lookUp(q: string, another = false) {
+  startOver();
+  lookup = new AbortController();
+  const { signal } = lookup;
+  setHint('Looking that up…');
+  let hits: (Hit & { weight: number })[];
+  try {
+    const url = new URL('https://nominatim.openstreetmap.org/search');
+    url.search = new URLSearchParams({ format: 'json', q, limit: '8', addressdetails: '1' }).toString();
+    const found: { lat?: string; lon?: string; display_name?: string; importance?: number; address?: { country_code?: string } }[] = await within(LIMITS_MS.address, async (cut) => {
+      const res = await fetch(url, { signal: cut });
+      if (!res.ok) throw new Error('Lookup failed');
+      return res.json();
+    }, signal);
+    hits = found.map(h => ({ lat: parseFloat(h.lat ?? ''), lng: parseFloat(h.lon ?? ''), label: String(h.display_name ?? ''), country: h.address?.country_code ?? String(h.display_name ?? '').split(',').pop()!.trim(), weight: h.importance ?? 0 }))
+      .filter(h => Math.abs(h.lat) <= 90 && Math.abs(h.lng) <= 180 && h.label);
+  } catch {
+    if (!signal.aborted) setHint('The address service didn’t answer, so we have no answer for that. Try again, or pick a town from our list.');
     return;
   }
-  // Nominatim asks for at most 1 request/second; debounce generously.
-  searchTimer = window.setTimeout(() => {
-    void geocode(q).then(showResults).catch(() => { resultsEl.hidden = true; });
-  }, 450);
-});
+  if (signal.aborted) return;
+  if (!hits.length) {
+    setHint('No match found, so there is no answer to show. Try a postcode or a nearby town.');
+    return;
+  }
+  const { zoneAt } = await within(LIMITS_MS.clocks, () => import('./zones')).catch(() => ({ zoneAt: (lat: number, lng: number) => `${lat},${lng}` }));
+  if (signal.aborted) return;
+  const apart = withoutDoubles(hits, zoneAt);
+  // A namesake far down the ranking is rarely what was meant, but it stays one tap away.
+  const likely = another ? apart : apart.filter(h => h.weight >= hits[0].weight - 0.25);
+  if (likely.length > 1) {
+    askWhich(q, likely);
+    return;
+  }
+  goTo(hits[0].lat, hits[0].lng, hits[0].label);
+  if (apart.length > 1) offer(`This is ${shortName(hits[0].label)}.`, [{ text: `I meant another “${q}”`, go: () => { startOver(); askWhich(q, apart); } }]);
+}
 
 searchForm.addEventListener('submit', async (e) => {
   e.preventDefault();
+  startOver();
   const q = searchInput.value.trim();
-  if (!q) return;
-  setHint('Looking that up…');
-  try {
-    const hits = await geocode(q);
-    if (!hits.length) {
-      setHint('No match found — try a postcode, or scroll down and tap the map.');
-      return;
-    }
-    resultsEl.hidden = true;
-    goTo(Number(hits[0].lat), Number(hits[0].lon), shortLabel(hits[0].display_name));
-    setHint('Or scroll down and tap the map.');
-  } catch {
-    setHint('Address lookup failed — scroll down and tap the map instead.');
+  if (!q) {
+    setHint('Type a town or a postcode first.');
+    return;
   }
+  const town = findPlace(q);
+  if (!town) {
+    await lookUp(q);
+    return;
+  }
+  const others = namesakes[town.name];
+  if (others) {
+    offer(`There is more than one ${town.name}. Which one do you mean?`, [
+      { text: townName(town), go: () => goTo(town.lat, town.lng, townName(town)) },
+      ...others.map(o => ({ text: o.label, go: () => goTo(o.lat, o.lng, o.label) })),
+      { text: `Another ${town.name}`, go: () => void lookUp(q, true) },
+    ]);
+    return;
+  }
+  goTo(town.lat, town.lng, townName(town));
+  // Most people who type London mean this one. The rest get a way out.
+  if (uk.includes(town)) offer(`This is ${townName(town)}.`, [{ text: `I meant another ${town.name}`, go: () => void lookUp(q, true) }]);
 });
 
-resultsEl.addEventListener('click', (e) => {
-  const li = (e.target as HTMLElement).closest('li');
-  if (!li) return;
-  resultsEl.hidden = true;
-  searchInput.value = li.dataset.label ?? '';
-  goTo(Number(li.dataset.lat), Number(li.dataset.lon), li.dataset.label ?? '');
-});
-
-document.addEventListener('click', (e) => {
-  if (!(e.target as HTMLElement).closest('.search')) resultsEl.hidden = true;
-});
-
-function goTo(lat: number, lng: number, label: string) {
-  marker.setLngLat([lng, lat]);
-  map.flyTo({ center: [lng, lat], zoom: 14 });
-  void update(lat, lng, label);
+function goTo(lat: number, lng: number, label: string, near?: Near) {
+  setHint('');
+  map?.flyTo({ center: [lng, lat], zoom: 14 });
+  void update(lat, lng, label, near);
 }
 
 // ---------------------------------------------------------------- geolocation
@@ -929,13 +1108,20 @@ $<HTMLButtonElement>('#use-location').addEventListener('click', () => {
     setHint('This browser cannot share your location.');
     return;
   }
+  startOver();
   setHint('Finding you…');
+  // The browser may take its time. By then somebody may have asked about another place.
+  const asked = locating = generation;
   navigator.geolocation.getCurrentPosition(
     (pos) => {
-      setHint('Or scroll down and tap the map.');
-      goTo(pos.coords.latitude, pos.coords.longitude, 'My location');
+      if (locating !== asked) return;
+      clearSearchBox();
+      goTo(pos.coords.latitude, pos.coords.longitude, 'your location');
     },
-    () => setHint('Location unavailable — type an address instead.'),
+    () => {
+      if (locating !== asked) return;
+      setHint('We couldn’t get your location, so there is no answer to show. Type a town or postcode instead.');
+    },
     { enableHighAccuracy: true, timeout: 10_000 },
   );
 });
@@ -964,7 +1150,7 @@ function dropShadeGridIfElsewhere(lat: number, lng: number) {
   if (lng >= west && lng <= east && lat >= south && lat <= north) return;
 
   shadeBounds = null;
-  (map.getSource('shade-grid') as GeoJSONSource | undefined)?.setData(emptyFC());
+  (map?.getSource('shade-grid') as GeoJSONSource | undefined)?.setData(emptyFC());
   legendEl.hidden = true;
 }
 
@@ -983,13 +1169,14 @@ function paintShadeGrid(
   bounds: [[number, number], [number, number]],
 ) {
   const commit = () => {
-    const src = map.getSource('shade-grid') as GeoJSONSource | undefined;
+    const src = map?.getSource('shade-grid') as GeoJSONSource | undefined;
     if (!src) return;
     src.setData(grid);
     shadeBounds = bounds;
     legendEl.hidden = false;
   };
 
+  if (!map) return;
   if (map.getSource('shade-grid')) {
     commit();
     return;
@@ -1005,7 +1192,13 @@ function paintShadeGrid(
 
 findBtn.addEventListener('click', async () => {
   if (!state.circ) {
-    setHint('Still working out your view — try again in a moment.');
+    setHint(reportEl.innerHTML ? 'Still working out your view. Try again in a moment.' : 'Check a place first.');
+    return;
+  }
+
+  if (state.circ.peakAt) {
+    setHint(`The Sun is on the horizon at ${state.circ.peakAt}, so this check can't help. Look for an open view ` +
+      `towards ${compassPoint(state.circ.peak.sun.azimuth)}.`);
     return;
   }
 
@@ -1030,18 +1223,29 @@ findBtn.addEventListener('click', async () => {
     );
     if (!result) return;
 
+    if (!result.best) {
+      setHint('We couldn’t check the hills around here: the height service didn’t answer. That is not a no. Try again in a minute.');
+      return;
+    }
     paintShadeGrid(result.grid, result.bounds);
-    map.fitBounds(result.bounds, { padding: 24, duration: 900 });
+    map?.fitBounds(result.bounds, { padding: 24, duration: 900 });
 
-    const openPct = Math.round(result.openFraction * 100);
-    if (!result.best || result.best.clearance <= 0) {
-      setHint(
-        'Nowhere within 4 km has the Sun clear of the hills at maximum. You would need to travel ' +
-          'further, or find higher ground with an open view to the west.',
-      );
+    // "All" and "nowhere" are for ground that was checked to the last square. Percentages here
+    // are shares of the ground, not of the Sun, so none of them may read "100%".
+    const whole = result.checkedFraction === 1;
+    const share = (part: number) => `${Math.max(1, Math.min(99, Math.floor(part * 100)))}%`;
+    const checked = `We could check only ${share(result.checkedFraction)} of the 8 km around you. `;
+    const rest = ' We know nothing about the rest, so this is not a no. Try again in a minute.';
+    if (result.best.clearance <= 0) {
+      setHint(whole
+        ? 'By our height map, nowhere within 4 km has the Sun clear of the hills at maximum. An open view towards ' +
+          'the Sun would have to be further away or higher up. Check the exact spot before you count on it.'
+        : checked + 'In that part the hills hide the Sun at maximum.' + rest);
     } else {
+      const open = result.openFraction === 1 ? (whole ? 'All of the 8 km around you' : 'That part')
+        : `${share(result.openFraction)} of ${whole ? 'the 8 km around you' : 'that part'}`;
       setHint(
-        `${openPct}% of the 8 km around you has the Sun above the skyline at maximum — the best ` +
+        `${whole ? '' : checked}${open} has the Sun above the skyline at maximum — the best ` +
           `spot clears it by ${result.best.clearance.toFixed(1)}° at ${result.best.elevation.toFixed(0)} m. ` +
           'Tap a green square to check that spot properly.',
       );
@@ -1067,7 +1271,7 @@ startTicker(() => {
     statusEl.hidden = true;
     return 5_000;
   }
-  const s = statusAt(new Date(), state.circ, state.frames);
+  const s = statusAt(new Date(), state.circ, state.frames, state.zone);
   statusHeadline.textContent = s.headline;
   statusDetail.textContent = s.detail;
   statusEl.hidden = false;
@@ -1123,7 +1327,7 @@ function reapplyNearField() {
   if (repaintPending) return;
   repaintPending = requestAnimationFrame(() => {
     repaintPending = 0;
-    writeHash(state.lat, state.lng, state.label);
+    writeHash(state.lat, state.lng);
     renderReport();
     renderCurrentFrame();
   });
@@ -1152,11 +1356,5 @@ nfDistance.addEventListener('input', () => {
 
 // ---------------------------------------------------------------- start
 // Last, so every binding above is initialised before `update` runs.
-const seed = start as { label?: string; nearHeight?: number; nearDistance?: number };
-if (seed.nearHeight) {
-  state.nearHeight = seed.nearHeight;
-  state.nearDistance = seed.nearDistance ?? 20;
-  state.nearAnswered = true;
-}
+followHash();
 syncNearFieldUI();
-void update(start.lat, start.lng, seed.label ?? '');

@@ -1,106 +1,24 @@
-@import 'maplibre-gl/dist/maplibre-gl.css';
-
-:root {
-  --bg: #0b0e16;
-  --panel: #121724;
-  --panel-2: #182033;
-  --line: #253049;
-  --ink: #e8ecf6;
-  --ink-dim: #98a3bd;
-  --accent: #ffb84d;
-  --accent-dim: #6b5326;
-  --good: #4ade80;
-  --warn: #fbbf24;
-  --bad: #f87171;
-
-  color-scheme: dark;
-}
-
-* { box-sizing: border-box; }
-
-html, body {
-  margin: 0;
-  padding: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  font-size: 16px;
-  line-height: 1.5;
-  -webkit-text-size-adjust: 100%;
-}
-
-a { color: var(--accent); }
-
-.sr-only {
-  position: absolute;
-  width: 1px; height: 1px;
-  padding: 0; margin: -1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-/* ---------- top bar ---------- */
-
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  flex-wrap: wrap;
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--line);
-  background: linear-gradient(180deg, #131a2b, #0d1220);
-}
-
-.brand { display: flex; align-items: center; gap: 13px; }
-
-.brand h1 { margin: 0; font-size: 19px; letter-spacing: -0.01em; }
-.brand p { margin: 2px 0 0; font-size: 13px; color: var(--ink-dim); }
-
-/* Eclipsed sun: a bright disc with a dark disc offset over it. */
-.glyph {
-  position: relative;
-  width: 34px; height: 34px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 50%, #fff3d0, #ffb84d 60%, #e8842c);
-  box-shadow: 0 0 18px rgba(255, 184, 77, 0.45);
-  flex: none;
-}
-
-.glyph::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: #0d1220;
-  transform: translate(-26%, -16%);
-}
-
-.safety {
-  font-size: 12.5px;
-  color: #ffd9a8;
-  background: rgba(255, 184, 77, 0.09);
-  border: 1px solid var(--accent-dim);
-  border-radius: 8px;
-  padding: 8px 12px;
-  max-width: 430px;
-}
-
-.safety strong { color: var(--accent); }
-.safety details { margin-top: 6px; }
-.safety summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 4px 0; }
-.safety details[open] summary { margin-bottom: 4px; }
-
-/* ---------- finder (the front door) ---------- */
+/*
+ * The planner's own parts: the question box, the report, the map and the sky.
+ * They sit in a layer, so anything a face says about them wins without a fight.
+ * Colours come from the face: --bg, --panel, --panel-2, --line, --ink, --ink-dim, --accent, --good, --warn, --bad.
+ */
+@layer tool {
+/* ---------- finder ---------- */
 
 .finder {
-  padding: 18px 20px 14px;
+  display: flex;
+  gap: 8px 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding-block: 20px;
+  margin-bottom: 22px;
   border-bottom: 1px solid var(--line);
-  background: #0e1320;
 }
-
+.finder-hint:empty { display: none; }
 .search {
+  flex: 1 1 400px;
+  min-width: 0;
   position: relative;
   display: flex;
   gap: 8px;
@@ -111,7 +29,7 @@ a { color: var(--accent); }
   flex: 1;
   min-width: 0;
   padding: 13px 15px;
-  border-radius: 10px;
+  border-radius: 4px;
   border: 1px solid var(--line);
   background: var(--bg);
   color: var(--ink);
@@ -124,7 +42,7 @@ a { color: var(--accent); }
 button {
   font: inherit;
   cursor: pointer;
-  border-radius: 9px;
+  border-radius: 4px;
   border: 1px solid var(--line);
   padding: 9px 15px;
   background: var(--panel-2);
@@ -136,9 +54,9 @@ button:disabled { opacity: 0.55; cursor: default; }
 
 button.primary,
 .search button[type='submit'] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #241a07;
+  background: #ffcc52;
+  border-color: #ffcc52;
+  color: #123f38;
   font-weight: 600;
 }
 
@@ -147,41 +65,19 @@ button.primary,
 button.ghost { background: transparent; color: var(--ink-dim); }
 button.ghost:hover:not(:disabled) { color: var(--ink); }
 
-.finder-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.finder-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .finder-hint { margin: 8px 0 0; font-size: 13px; color: var(--ink-dim); }
-
-.search-results {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 6px);
-  left: 0; right: 0;
-  margin: 0; padding: 5px;
-  list-style: none;
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  max-height: 320px;
-  overflow-y: auto;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
-}
-
-.search-results li {
-  padding: 10px;
-  border-radius: 7px;
-  cursor: pointer;
-  font-size: 14px;
-}
-
-.search-results li:hover { background: rgba(255, 184, 77, 0.16); }
+.privacy { margin: 8px 0; font-size: 13px; color: var(--ink-dim); }
+.report-panel .privacy { padding: 0 14px; }
 
 /* ---------- layout ---------- */
 
 .layout {
   display: grid;
-  grid-template-columns: 1.35fr 1fr;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   grid-template-areas: 'map report' 'sky report';
   gap: 14px;
-  padding: 14px 20px 24px;
+  padding-bottom: 24px;
   align-items: start;
 }
 
@@ -193,16 +89,10 @@ button.ghost:hover:not(:disabled) { color: var(--ink); }
   .layout {
     grid-template-columns: 1fr;
     grid-template-areas: 'report' 'map' 'sky';
-    padding: 12px;
     gap: 12px;
   }
-  .topbar { padding: 10px 12px; }
-  .finder { padding: 14px 12px 12px; }
-  .safety { max-width: none; }
-  /* Keep the field and button on one row: wrapping made .finder 275px tall and
-     pushed the autocomplete list under the iOS keyboard. */
-  .search button[type='submit'] { flex: none; padding: 13px 18px; }
-  .finder-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .finder-actions button { padding: 7px; font-size: 0.9rem; }
+  .search button[type='submit'] { flex: none; padding: 10px 14px; }
   .zoomctl { flex: 1 1 100%; }
   .zoomctl input { flex: 1; width: auto; }
 }
@@ -210,7 +100,7 @@ button.ghost:hover:not(:disabled) { color: var(--ink); }
 .panel {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 4px;
   overflow: hidden;
 }
 
@@ -315,7 +205,6 @@ button.ghost:hover:not(:disabled) { color: var(--ink); }
 
 .scrubber output {
   font-variant-numeric: tabular-nums;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13px;
   color: var(--accent);
   min-width: 200px;
@@ -328,11 +217,6 @@ input[type='range'] { accent-color: var(--accent); height: 34px; touch-action: p
 
 .report { padding: 14px; }
 .placeholder, .spinner { color: var(--ink-dim); font-size: 14px; }
-
-.whereami.example {
-  border-left-color: var(--accent);
-  color: #ffd9a8;
-}
 
 .whereami {
   margin: 0 0 12px;
@@ -348,7 +232,7 @@ input[type='range'] { accent-color: var(--accent); height: 34px; touch-action: p
   align-items: baseline;
   flex-wrap: wrap;
   padding: 12px 14px;
-  border-radius: 10px;
+  border-radius: 4px;
   margin-bottom: 12px;
   border: 1px solid;
 }
@@ -373,7 +257,7 @@ input[type='range'] { accent-color: var(--accent); height: 34px; touch-action: p
 .stat {
   background: var(--panel-2);
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 4px;
   padding: 10px 12px;
 }
 
@@ -418,15 +302,16 @@ td.ok { color: var(--good); }
 td.marginal { color: var(--warn); }
 td.blocked { color: var(--bad); }
 
-.cloud-bar {
-  height: 8px;
-  border-radius: 4px;
-  background: var(--panel-2);
-  overflow: hidden;
-  border: 1px solid var(--line);
+@media (max-width: 540px) {
+  .report { padding: 8px; }
+  .stat { padding: 7px; }
+  .stat .value { font-size: 1rem; }
+  table.contacts td, table.contacts th { padding: 4px 2px; font-size: 11px; letter-spacing: normal; }
+  table.contacts th { text-transform: none; }
+  .nf-sliders input { min-width: 0; }
 }
-
-.cloud-bar span { display: block; height: 100%; background: linear-gradient(90deg, #64748b, #cbd5e1); }
+.panel, .sky-controls, .zoomctl input { min-width: 0; }
+.report, .finder-hint { overflow-wrap: anywhere; }
 
 /* ---------- footer ---------- */
 
@@ -444,7 +329,7 @@ td.blocked { color: var(--bad); }
 .nearfield {
   padding: 12px 13px 14px;
   border-top: 1px solid var(--line);
-  background: #0f1522;
+  background: var(--panel);
 }
 
 .nf-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 9px; }
@@ -486,7 +371,6 @@ td.blocked { color: var(--bad); }
 
 .nf-sliders output {
   font-variant-numeric: tabular-nums;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--ink);
   min-width: 48px;
 }
@@ -506,7 +390,7 @@ td.blocked { color: var(--bad); }
   flex-wrap: wrap;
   padding: 10px 20px;
   border-bottom: 1px solid var(--line);
-  background: #101728;
+  background: var(--panel-2);
   font-size: 14px;
 }
 
@@ -520,35 +404,6 @@ td.blocked { color: var(--bad); }
 }
 
 @media (max-width: 960px) { .status { padding: 9px 12px; } }
-
-/* ---------- explainer ---------- */
-
-.explain {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 22px;
-  padding: 24px 20px 8px;
-  border-top: 1px solid var(--line);
-  max-width: 1400px;
-}
-
-.explain h2 {
-  margin: 0 0 8px;
-  font-size: 16px;
-  letter-spacing: -0.01em;
-  color: var(--ink);
-}
-
-.explain p {
-  margin: 0 0 10px;
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--ink-dim);
-}
-
-.explain strong { color: #ffd9a8; }
-
-@media (max-width: 960px) { .explain { padding: 18px 12px 4px; gap: 18px; } }
 
 /* ---------- fatal error banner ---------- */
 
@@ -564,7 +419,7 @@ td.blocked { color: var(--bad); }
 #fatal-error .detail {
   display: block;
   margin-top: 5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   color: var(--ink-dim);
+}
 }

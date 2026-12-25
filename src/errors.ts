@@ -3,7 +3,7 @@
  *
  * Everything here runs in the browser with no server to fall back on, so an
  * uncaught exception previously left a blank dark page with no explanation. That
- * is the worst outcome for someone standing outside on the evening trying to work
+ * is the worst outcome for someone standing outside on the day trying to work
  * out where to look.
  */
 
@@ -17,10 +17,11 @@ function showBanner(message: string): void {
   el.setAttribute('role', 'alert');
   el.innerHTML = `
     <strong>Something went wrong.</strong>
-    The eclipse is still on — this page just failed to work out your view.
+    We couldn’t work out your view.
     <button type="button" id="fatal-reload">Reload</button>
-    <span class="detail">${message}</span>
+    <span class="detail"></span>
   `;
+  el.querySelector('.detail')!.textContent = message;
   document.body.prepend(el);
   document
     .getElementById('fatal-reload')

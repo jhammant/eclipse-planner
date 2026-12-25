@@ -1,0 +1,202 @@
+/* Bring a Colander: sunlit ground, hard shadows, and little suns wherever light gets through a hole. */
+@font-face { font-family: 'Grandstander'; src: url('fonts/grandstander-extrabold.woff2') format('woff2'); font-weight: 800; font-display: swap; }
+@font-face { font-family: 'Andika'; src: url('fonts/andika-regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Andika'; src: url('fonts/andika-bold.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+
+:root {
+  --ground: #ffd84d;       /* pavement in full sun */
+  --ink: #251c66;          /* a shadow at noon is violet, not grey */
+  --shadow: #2e2480;
+  --night: #191346;        /* the same ground with the Sun covered */
+  --card: #fffdf5;         /* the card you punch a hole in */
+  --red: #c4301b;          /* enamel */
+  --red-deep: #8e1f10;
+  --spot: #ffd84d;         /* light that came through a hole */
+  --out: #a79ef0;          /* a little sun that has gone out */
+  --soft: #3d3478;
+  --bg: var(--ground); --panel: var(--card); --panel-2: #fff0b8; --line: #251c66; --ink-dim: var(--soft);
+  --accent: var(--ink); --accent-dim: var(--soft); --good: #17603a; --warn: #6e4300; --bad: #9c1f14;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #191346; --ink: #ffefb8; --shadow: #0c082b; --card: #241c5e; --soft: #d5cdf5;
+    --panel-2: #2d2470; --line: #6d62c4; --good: #8fe0b0; --warn: #ffd27a; --bad: #ffa59a;
+    color-scheme: dark;
+  }
+}
+
+[hidden] { display: none !important; }
+* { box-sizing: border-box; }
+:focus-visible { outline: 4px solid var(--red); outline-offset: 3px; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 400 1.0625rem/1.55 'Andika', 'Trebuchet MS', sans-serif; }
+a { color: inherit; text-decoration-thickness: 2px; text-underline-offset: 0.18em; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+h1, h2, h3, .wordmark, .button, .search button[type='submit'] { font-family: 'Grandstander', 'Arial Rounded MT Bold', 'Trebuchet MS', sans-serif; font-weight: 800; }
+h1 { font-size: clamp(2.3rem, 9.4vw, 4.4rem); line-height: 0.98; letter-spacing: -0.015em; margin: 0 0 0.35em; }
+h2 { font-size: clamp(1.7rem, 5.6vw, 2.6rem); line-height: 1.05; margin: 0 0 0.5em; }
+h3 { font-size: 1.35rem; line-height: 1.1; margin: 0 0 0.3em; }
+p, li { max-width: 62ch; }
+p { margin: 0 0 0.85em; }
+
+.top, main, .foot { padding-inline: max(18px, (100vw - 1120px) / 2); }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-block: 14px; }
+.wordmark { display: inline-flex; align-items: center; gap: 9px; font-size: 1.25rem; text-decoration: none; white-space: nowrap; }
+.mark { width: 30px; height: 30px; flex: none; }
+.m-shadow { fill: var(--shadow); } .m-sun { fill: var(--spot); }
+.date { margin: 0; font-weight: 700; font-size: 0.95rem; text-align: right; }
+main > section, main > article { margin-bottom: 56px; }
+
+/* ---------- the question, and what the colander throws ---------- */
+.ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; position: relative; padding-top: 8px; }
+.lede { font-size: 1.15rem; }
+.hero { margin: 0; }
+.hero figcaption, .source, .small, .path-map figcaption { font-size: 0.92rem; color: var(--soft); max-width: 58ch; margin-top: 8px; }
+.shadow { display: block; width: 100%; height: auto; }
+.cast ellipse, .cast .handle { fill: var(--shadow); }
+.shadow use { fill: var(--spot); }
+.shadow.is-dark use { fill: none; stroke: var(--out); stroke-width: 0.1; opacity: 0.45; }
+.shadow.is-dark { background: var(--night); }
+.shadow.is-dark .cast ellipse, .shadow.is-dark .cast .handle { fill: #0c082b; }
+.object { position: absolute; right: 0; top: -6px; width: min(30vw, 132px); transform: rotate(14deg); pointer-events: none; }
+.colander { display: block; width: 100%; height: auto; }
+.colander .bowl, .colander .grip { fill: var(--red); }
+.colander .rim { fill: #e0513b; }
+.colander .inside { fill: #fff7e0; }
+.colander .holes ellipse { fill: #251c66; }
+.colander .foot { fill: var(--red-deep); }
+.colander .shine { fill: none; stroke: #fff; stroke-width: 7; stroke-linecap: round; opacity: 0.45; }
+.colander .chip { fill: #1d1a2e; }
+.ask-words h1 { padding-right: min(26vw, 120px); }
+
+/* ---------- the planner's question box, in this face ---------- */
+.finder { border: 0; padding: 0; margin: 0 0 6px; gap: 10px 14px; }
+.search { gap: 0; max-width: 560px; }
+.search input { min-width: 0; border: 3px solid var(--ink); border-right: 0; border-radius: 0; background: var(--card); color: var(--ink); font: inherit; font-size: 1.12rem; padding: 14px 14px; }
+.search input::placeholder { color: var(--soft); opacity: 1; }
+.search input:focus { outline: 4px solid var(--red); outline-offset: 0; }
+.search button[type='submit'] { background: var(--red); color: #fff; border: 3px solid var(--ink); border-radius: 0; font-size: 1.15rem; padding: 12px 24px; }
+button { border-radius: 0; border: 2px solid var(--ink); background: var(--card); color: var(--ink); font-family: inherit; }
+button.ghost { background: transparent; color: var(--ink); border: 0; text-decoration: underline; text-underline-offset: 0.18em; padding: 6px 0; font-size: 0.98rem; }
+button.primary { background: var(--red); color: #fff; border-color: var(--ink); }
+.privacy, .finder-hint { font-size: 0.86rem; color: var(--soft); max-width: 60ch; }
+.layout { margin-top: 26px; }
+.panel { border: 3px solid var(--ink); border-radius: 0; background: var(--card); box-shadow: 8px 8px 0 var(--shadow); }
+.panel-head h2 { font-family: 'Grandstander', sans-serif; font-size: 1.2rem; color: var(--ink); text-transform: none; letter-spacing: 0; }
+.report, .hint, .note, table.contacts, .stat .label, .verdict p, .nf-note, .legend { font-size: 0.95rem; color: var(--ink); }
+.stat .label, table.contacts th { color: var(--soft); }
+.stat, .verdict { border-radius: 0; }
+.status { border-radius: 0; border: 3px solid var(--ink); background: var(--card); }
+
+/* ---------- the answer: a card with its figure punched out ---------- */
+.face-answer:empty { display: none; }
+.answer { background: var(--card); border: 3px solid var(--ink); box-shadow: 9px 9px 0 var(--shadow); padding: 16px 18px 6px; margin: 22px 9px 30px 0; max-width: 560px; }
+.figure { background: var(--shadow); padding: 16px 18px; margin: -16px -18px 14px; }
+.punched { display: block; height: clamp(84px, 22vw, 128px); width: auto; max-width: 100%; }
+.punched use { fill: var(--spot); }
+.punched.is-dark use { fill: var(--out); }
+.punched .holes use { fill: var(--out); opacity: 0.45; }
+.answer .plain { font-size: 1.22rem; line-height: 1.35; margin-bottom: 0.4em; }
+.answer .aside { margin-bottom: 0.9em; }
+.answer .next { border-top: 2px dashed var(--ink); padding-top: 10px; }
+.moments { list-style: none; display: flex; gap: 6px; justify-content: space-between; padding: 12px 0 4px; margin: 0 0 10px; border-top: 2px dashed var(--ink); max-width: none; }
+.moments li { display: grid; justify-items: center; gap: 2px; font-size: 0.86rem; font-weight: 700; margin: 0; }
+.sun { flex: none; vertical-align: middle; }
+.sun .hole { fill: var(--shadow); } .sun .lit { fill: var(--spot); } .sun .out { fill: var(--out); }
+
+/* ---------- three kinds of morning ---------- */
+.kind { border-top: 4px solid var(--ink); padding: 16px 0 10px; }
+.spots { display: flex; flex-wrap: wrap; gap: 6px 22px; max-width: none; margin: 14px 0 6px; }
+.spot { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; padding: 5px 0; min-height: 44px; }
+.spot b { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.18em; }
+.spot span { color: var(--soft); font-size: 0.95rem; white-space: nowrap; }
+
+/* ---------- the map ---------- */
+.path-map { margin: 0; }
+.path-map svg { display: block; width: 100%; height: auto; }
+.path-map .land { fill: var(--card); stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.path-map .band { fill: var(--shadow); }
+.path-map .centre { fill: none; stroke: var(--spot); stroke-width: 2; stroke-dasharray: 2 7; }
+.path-map circle { fill: var(--card); stroke: var(--ink); stroke-width: 3; }
+.path-map .total circle { fill: var(--spot); stroke: var(--ink); }
+.path-map text { font: 700 20px 'Andika', sans-serif; fill: var(--ink); stroke: var(--card); stroke-width: 6px; stroke-linejoin: round; paint-order: stroke; }
+.path-map .length { font-weight: 400; }
+
+/* ---------- lists, tables, buttons ---------- */
+.when { padding-left: 1.3em; }
+.when li { margin-bottom: 0.8em; padding-left: 0.2em; }
+.when li::marker { font-family: 'Grandstander', sans-serif; font-weight: 800; }
+.advice-links { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 22px; max-width: none; }
+.advice-links li { min-height: 40px; display: flex; align-items: center; }
+.times { border-collapse: collapse; width: 100%; max-width: 560px; margin: 26px 0 14px; font-variant-numeric: tabular-nums; }
+.times caption { text-align: left; font-weight: 700; padding-bottom: 6px; }
+.times th, .times td { text-align: left; padding: 9px 0; border-top: 2px dashed var(--ink); font-weight: 400; }
+.times td { text-align: right; font-weight: 700; white-space: nowrap; padding-left: 12px; }
+.button { display: inline-block; background: var(--red); color: #fff; border: 3px solid var(--ink); padding: 11px 18px; text-decoration: none; font-size: 1.08rem; margin: 0 8px 10px 0; box-shadow: 5px 5px 0 var(--shadow); }
+.button.second { background: var(--card); color: var(--ink); }
+.where { font-weight: 700; margin: 0 0 4px; }
+.place h1 { font-size: clamp(2.1rem, 8.6vw, 3.8rem); }
+.place .hero { max-width: 620px; margin-top: 8px; }
+.place section { margin-bottom: 38px; }
+.exact { font-weight: 700; }
+.along { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; border-top: 4px solid var(--ink); padding-top: 14px; font-weight: 700; }
+.along a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.words { background: var(--card); border: 3px solid var(--ink); box-shadow: 9px 9px 0 var(--shadow); padding: 22px 20px 12px; max-width: 760px; margin-right: 9px; }
+.words h1 { font-size: clamp(2rem, 7vw, 3rem); }
+.words h2 { font-size: 1.45rem; margin-top: 1.3em; }
+.scroll { overflow-x: auto; }
+.sources { border-collapse: collapse; font-size: 0.95rem; min-width: 520px; }
+.sources th, .sources td { text-align: left; vertical-align: top; padding: 8px 12px 8px 0; border-top: 2px dashed var(--ink); font-weight: 400; }
+.sources thead th { font-weight: 700; border-top: 0; }
+.nearest { font-weight: 700; }
+[data-out] { font-style: italic; }
+.old { font-weight: 700; }
+
+.foot { background: var(--shadow); color: #ffefb8; padding-block: 28px 36px; font-size: 0.95rem; }
+.foot nav { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-bottom: 14px; font-weight: 700; font-size: 1.02rem; }
+.foot nav a { min-height: 40px; display: inline-flex; align-items: center; }
+.foot p { margin: 0 0 8px; max-width: 70ch; }
+.foot .credits { font-size: 0.86rem; }
+
+@media (min-width: 900px) {
+  .ask { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 20px 48px; align-items: start; padding-top: 28px; }
+  .ask-words { grid-column: 1; }
+  .hero { grid-column: 2; grid-row: 1; margin-top: 70px; }
+  .object { width: 190px; right: 2%; top: -18px; }
+  .ask-words h1 { padding-right: 0; }
+  .kind { display: grid; grid-template-columns: 19rem minmax(0, 1fr); gap: 0 40px; }
+  .kind h3 { grid-column: 1; grid-row: 1; font-size: 1.7rem; }
+  .kind > p:first-of-type { grid-column: 1; grid-row: 2; }
+  .kind .spots { grid-column: 2; grid-row: 1 / span 3; margin-top: 0; align-content: start; }
+  .place-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 48px; }
+  .place-top > .where, .place-top > h1, .place-top > .answer, .place-top > .times, .place-top > .look { grid-column: 1; }
+  .place-top > .hero { grid-column: 2; grid-row: 2 / span 4; align-self: start; max-width: none; }
+}
+@media (max-width: 540px) {
+  .path-map text { font-size: 34px; stroke-width: 9px; }
+  .path-map circle { r: 10px; stroke-width: 4; }
+  .path-map .minor text, .path-map .length { display: none; }
+  .search button[type='submit'] { padding-inline: 16px; }
+  .date { font-size: 0.8rem; line-height: 1.25; }
+  .wordmark { font-size: 1.12rem; gap: 7px; }
+  .mark { width: 26px; height: 26px; }
+}
+@media (max-width: 350px) {
+  .object { width: 68px; top: 2px; }
+  .ask-words h1 { padding-right: 60px; font-size: 2.1rem; }
+}
+
+/* ---------- the rule about eyes, how good the times are, a travel warning ---------- */
+.eyes { background: var(--panel-2); border-left: 8px solid var(--red); padding: 10px 14px; max-width: 62ch; margin: 0 0 14px; }
+.kinds > .eyes { margin: 0 0 26px; }
+.estimate { font-size: 0.95rem; color: var(--soft); margin: 0 0 10px; }
+.warning { background: var(--card); border: 3px solid var(--red); padding: 12px 16px; max-width: 62ch; margin: 0 0 18px; }
+.choices { margin: 10px 0 4px; }
+.choices button { display: block; width: 100%; max-width: 420px; text-align: left; font-size: 1.05rem; padding: 11px 14px; margin: 0 0 8px; }
+/* The question a search can come back with has to be seen. */
+.finder-hint { font-size: 1.02rem; color: var(--ink); }
+.report .eyes { margin-top: 10px; }
+.report [data-retry] { margin-top: 8px; }
+/* The planner stands in half the page on a wide screen, so its panels go under each other. */
+@media (min-width: 900px) { .ask .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'report' 'map' 'sky'; } }

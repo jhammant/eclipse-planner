@@ -5,9 +5,37 @@
  */
 
 import * as Astronomy from 'astronomy-engine';
+import limits from './limits.json' with { type: 'json' };
 
-/** Search window start. The eclipse itself is 2026-08-12. */
-export const SEARCH_FROM = new Date('2026-08-01T00:00:00Z');
+/** [lat, lng] where the northern and southern limits of totality are at one moment. */
+interface Limits {
+  north: number[];
+  south: number[];
+}
+
+export interface Eclipse {
+  date: string;
+  greatest: Date;
+  name: string;
+  path: string;
+  /** NASA's published limits, west to east. The archive has none. */
+  limits?: Limits[];
+}
+
+export const current: Eclipse = {
+  date: '2027-08-02',
+  greatest: new Date('2027-08-02T10:06:35Z'),
+  name: 'Monday 2 August 2027',
+  path: 'southern Spain, Gibraltar, Morocco, Algeria, Tunisia, Libya, Egypt, the north-east corner of Sudan, Saudi Arabia, Yemen and the tip of Somalia, then the Chagos Islands in the Indian Ocean',
+  limits,
+};
+
+export const archive: Eclipse = {
+  date: '2026-08-12',
+  greatest: new Date('2026-08-12T17:45:47Z'),
+  name: 'Wednesday 12 August 2026',
+  path: 'Greenland, Iceland and Spain',
+};
 
 const AU_KM = 149597870.7;
 const SUN_RADIUS_KM = 695700;
@@ -28,15 +56,37 @@ export interface Frame {
   moon: BodyView;
   /** Angular distance between the two disc centres, degrees. */
   separation: number;
-  /** Fraction of the Sun's *area* hidden, 0–1. */
+  /**
+   * Fraction of the Sun's *area* hidden, 0–1. In every frame that leaves this file it is
+   * 1 only where totality is promised, so nothing downstream has to remember the cap.
+   */
   obscuration: number;
 }
 
+/**
+ * What can be seen from one place. Everything here is cut to the time the Sun is
+ * up: a maximum below the horizon is of no use to anyone.
+ */
 export interface Circumstances {
   kind: string;
-  /** Peak obscuration as a fraction of the Sun's area, 0–1. */
+  /** Too close to the limit of the path to promise totality, or to rule it out. */
+  edge: boolean;
+  /** Seconds to allow either way on every clock time here. */
+  margin: number;
+  /** Seconds by which our totality may be longer than the real one. 0 where there is none. */
+  tooLong: number;
+  /** The eclipse is already under way when the Sun rises, so `partialBegin` is sunrise. */
+  sunrise: boolean;
+  /** The Sun sets before the eclipse ends, so `partialEnd` is sunset. */
+  sunset: boolean;
+  /** The true maximum is below the horizon, so `peak` is the best moment left. */
+  peakAt: 'sunrise' | 'sunset' | null;
+  /** Peak obscuration as a fraction of the Sun's area, 0–1. Capped like a frame's. */
   peakObscuration: number;
   partialBegin: Frame | null;
+  totalBegin: Frame | null;
+  totalEnd: Frame | null;
+  totalSeconds: number;
   peak: Frame;
   partialEnd: Frame | null;
 }
@@ -70,8 +120,8 @@ function overlapFraction(r1: number, r2: number, d: number): number {
   return (a1 + a2 - a3) / (Math.PI * r1 * r1);
 }
 
-/** Full sun/moon geometry as seen from `observer` at `time`. */
-export function frameAt(time: Date, observer: Astronomy.Observer): Frame {
+/** Full sun/moon geometry as seen from `observer` at `time`, before the cap. Not for use outside this file. */
+function frameAt(time: Date, observer: Astronomy.Observer): Frame {
   const sunEq = Astronomy.Equator(Astronomy.Body.Sun, time, observer, true, true);
   const moonEq = Astronomy.Equator(Astronomy.Body.Moon, time, observer, true, true);
 
@@ -93,33 +143,168 @@ export function frameAt(time: Date, observer: Astronomy.Observer): Frame {
 }
 
 /** Contact times and peak obscuration for a location. */
-export function circumstances(observer: Astronomy.Observer): Circumstances | null {
-  const ev = Astronomy.SearchLocalSolarEclipse(SEARCH_FROM, observer);
-  if (!ev) return null;
+export function circumstances(observer: Astronomy.Observer, event = current): Circumstances | null {
+  const ev = Astronomy.SearchLocalSolarEclipse(new Date(event.date), observer);
+  // The search returns the next *local* eclipse, possibly years later.
+  if (Math.abs(+ev.peak.time.date - +event.greatest) > 12 * 3600_000) return null;
 
-  const frame = (e: Astronomy.EclipseEvent | undefined): Frame | null =>
-    e ? frameAt(e.time.date, observer) : null;
+  const at = (e: Astronomy.EclipseEvent) => frameAt(e.time.date, observer);
+  const [first, deepest, last] = [ev.partial_begin, ev.peak, ev.partial_end].map(at);
+  const partialBegin = firstUp(first, last, observer);
+  const partialEnd = firstUp(last, first, observer);
+  if (!partialBegin || !partialEnd) return null;
 
-  const peak = frameAt(ev.peak.time.date, observer);
+  let peak = deepest;
+  if (!isUp(deepest)) {
+    const before = firstUp(deepest, first, observer);
+    const after = firstUp(deepest, last, observer);
+    peak = !after || (before && before.obscuration > after.obscuration) ? before! : after;
+  }
+
+  const begin = ev.total_begin && at(ev.total_begin);
+  const end = ev.total_end && at(ev.total_end);
+  const totalBegin = begin && end ? firstUp(begin, end, observer) : null;
+  const totalEnd = begin && end ? firstUp(end, begin, observer) : null;
+  const totalSeconds = totalBegin && totalEnd ? (+totalEnd.time - +totalBegin.time) / 1000 : 0;
+  const edge = onEdge(event, observer, totalSeconds);
+  const inside = event.limits ? kmToLimits(event.limits, observer.latitude, observer.longitude) : null;
+  const nearest = inside && Math.min(inside.north, inside.south);
+
+  // Use the same lunar limb as the contact calculation. A very deep
+  // partial must never be labelled total by rounding a disc overlap.
+  const covered = peak === deepest ? ev.obscuration : peak.obscuration;
+  const cap = capFor({ totalSeconds, edge });
+  const shown = (frame: Frame | null) => frame && cap(frame);
 
   return {
-    kind: String(ev.kind),
-    // Recompute rather than trusting `ev.obscuration`, which the library leaves
-    // undefined for partial eclipses.
-    peakObscuration: peak.obscuration,
-    partialBegin: frame(ev.partial_begin),
-    peak,
-    partialEnd: frame(ev.partial_end),
+    totalBegin: shown(totalBegin),
+    totalEnd: shown(totalEnd),
+    totalSeconds,
+    kind: totalSeconds || ev.kind !== 'total' ? String(ev.kind) : 'partial',
+    edge,
+    margin: nearest === null ? (totalSeconds > 0 ? 30 : 15) : Math.abs(nearest) < NEAR_EDGE_KM ? 30 : 15,
+    tooLong: !totalSeconds ? 0 : inside === null || inside.south < NEAR_EDGE_KM ? 35 : 10,
+    sunrise: partialBegin !== first,
+    sunset: partialEnd !== last,
+    peakAt: peak === deepest ? null : +peak.time < +deepest.time ? 'sunset' : 'sunrise',
+    peakObscuration: cap({ ...peak, obscuration: covered }).obscuration,
+    partialBegin: shown(partialBegin),
+    peak: cap(peak),
+    partialEnd: shown(partialEnd),
   };
+}
+
+/** Shows as ">99.9%", and the picture keeps a bright rim. */
+const NOT_QUITE = 0.9999;
+
+/**
+ * The one place that decides whether a spot may be told "100%". Only where totality is
+ * promised: not at the edge, and not where our own contact times give no totality.
+ */
+function capFor({ totalSeconds, edge }: Pick<Circumstances, 'totalSeconds' | 'edge'>): (frame: Frame) => Frame {
+  const most = totalSeconds > 0 && !edge ? 1 : NOT_QUITE;
+  return frame => (frame.obscuration > most ? { ...frame, obscuration: most } : frame);
+}
+
+/** Some of the disc is above a flat horizon, the way sunrise and sunset are defined. */
+function isUp({ sun }: Frame): boolean {
+  return sun.altitude + sun.angularRadius > 0;
+}
+
+/** The first moment the Sun is up, going from one moment towards another. Null if it never is. */
+function firstUp(from: Frame, to: Frame, observer: Astronomy.Observer): Frame | null {
+  if (isUp(from)) return from;
+  const steps = Math.ceil(Math.abs(+to.time - +from.time) / 60_000);
+  let down = from;
+  for (let i = 1; i <= steps; i++) {
+    let up = frameAt(new Date(+from.time + ((+to.time - +from.time) * i) / steps), observer);
+    if (!isUp(up)) {
+      down = up;
+      continue;
+    }
+    while (Math.abs(+up.time - +down.time) > 500) {
+      const middle = frameAt(new Date((+up.time + +down.time) / 2), observer);
+      if (isUp(middle)) up = middle;
+      else down = middle;
+    }
+    return up;
+  }
+  return null;
+}
+
+const KM_PER_DEGREE = 111.2;
+
+/** Latitude of a limit at a longitude: a cubic through the four nearest points of the table. */
+function limitAt(points: number[][], lng: number): number | null {
+  const i = points.findIndex((p, n) => n > 0 && points[n - 1][1] <= lng && lng <= p[1]);
+  if (i < 2 || i + 1 >= points.length) return null;
+  const near = points.slice(i - 2, i + 2);
+  return near.reduce((sum, [lat, x], j) => sum + near.reduce(
+    (term, [, other], k) => (k === j ? term : (term * (lng - other)) / (x - other)), lat), 0);
+}
+
+/**
+ * How far inside each of NASA's limits a spot is, in kilometres. Negative is outside.
+ * Null where the table can't say: before its first rows and after its last, over open sea.
+ */
+function kmToLimits(table: Limits[], lat: number, lng: number): { north: number; south: number } | null {
+  const distance = (side: 'north' | 'south'): number | null => {
+    const points = table.map(row => row[side]);
+    const [here, east] = [limitAt(points, lng), limitAt(points, lng + 0.01)];
+    if (here === null || east === null) return null;
+    // Straight up or down to the limit is too far where the path runs at a slant.
+    const slope = (east - here) / (0.01 * Math.cos((lat * Math.PI) / 180));
+    return ((side === 'north' ? here - lat : lat - here) * KM_PER_DEGREE) / Math.hypot(1, slope);
+  };
+  const [north, south] = [distance('north'), distance('south')];
+  return north === null || south === null ? null : { north, south };
+}
+
+/** The same, to whichever limit is nearer. */
+export function kmInside(table: Limits[], lat: number, lng: number): number | null {
+  const to = kmToLimits(table, lat, lng);
+  return to && Math.min(to.north, to.south);
+}
+
+/**
+ * NASA's southern limit is about 3 km short of ours and its northern one within 1 km,
+ * because it uses a slightly smaller Moon and a different clock correction. Hills on the
+ * Moon's rim and a viewer's height move the real limit by a kilometre or two as well.
+ */
+const MARGIN_KM = 3;
+
+/**
+ * How far our clock times can be from NASA's. tests/nasa.mjs works the eclipse out again from
+ * NASA's elements. Well inside the path the worst difference is 10 seconds. Closer to the edge
+ * totality is short, a small shift moves its start a lot, and the worst is 22 seconds. Both
+ * margins leave room for the hills on the Moon's rim, which neither sum knows. The one distance
+ * holds on both sides of the edge, with totality or without.
+ *
+ * The length has its own margin, because both ends can be out in opposite directions. Within the
+ * same distance of the southern limit ours is up to 33 seconds too long. Anywhere else it is
+ * within 8 seconds of NASA's.
+ */
+const NEAR_EDGE_KM = 50;
+
+/**
+ * Totality is promised only where our sums give it and NASA's limits hold the spot with
+ * room to spare. Length alone can't tell: it reaches 72 seconds outside NASA's limit.
+ * Within the margin on the far side nobody can rule totality out either, so that is edge too.
+ */
+function onEdge(event: Eclipse, observer: Astronomy.Observer, totalSeconds: number): boolean {
+  if (!event.limits) return totalSeconds > 0 && totalSeconds < 60;
+  const inside = kmInside(event.limits, observer.latitude, observer.longitude);
+  return totalSeconds > 0 ? inside === null || inside < MARGIN_KM : inside !== null && inside > -MARGIN_KM;
 }
 
 /** Evenly-spaced frames across the whole eclipse, for the time scrubber. */
 export function timeline(c: Circumstances, observer: Astronomy.Observer, steps = 120): Frame[] {
   const start = (c.partialBegin ?? c.peak).time.getTime();
   const end = (c.partialEnd ?? c.peak).time.getTime();
+  const cap = capFor(c);
   const frames: Frame[] = [];
   for (let i = 0; i <= steps; i++) {
-    frames.push(frameAt(new Date(start + ((end - start) * i) / steps), observer));
+    frames.push(cap(frameAt(new Date(start + ((end - start) * i) / steps), observer)));
   }
   return frames;
 }
@@ -131,10 +316,43 @@ export function compassPoint(azimuth: number): string {
   return COMPASS[Math.round(azimuth / 22.5) % 16];
 }
 
-export function formatTime(d: Date): string {
+/**
+ * Morocco and Western Sahara went back to GMT for good on 20 September 2026
+ * (tz database 2026c). Phones, browsers and Node versions with older time zone
+ * data still add an hour, which would send people there after totality.
+ */
+const MOROCCO_ON_GMT = Date.UTC(2026, 8, 20, 1);
+
+export function clockZone(zone: string, at: Date): string {
+  return /^Africa\/(Casablanca|El_Aaiun)$/.test(zone) && +at >= MOROCCO_ON_GMT ? 'UTC' : zone;
+}
+
+export function formatTime(d: Date, zone: string, seconds = false): string {
   return d.toLocaleTimeString('en-GB', {
-    timeZone: 'Europe/London',
+    timeZone: clockZone(zone, d),
+    second: seconds ? '2-digit' : undefined,
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+/** Maximum is an estimate to the nearest minute. Contacts keep their exact second. */
+export function peakTime(c: Circumstances, zone: string): string {
+  return formatTime(new Date(Math.round(+c.peak.time / 60_000) * 60_000), zone);
+}
+
+export function duration(seconds: number): string {
+  const rounded = Math.round(seconds);
+  if (rounded < 60) return `${rounded} s`;
+  return `${Math.floor(rounded / 60)} min ${rounded % 60} s`;
+}
+
+export function coverage(fraction: number): string {
+  return fraction > 0.999 && fraction < 1 ? '>99.9%' : (fraction * 100).toFixed(1) + '%';
+}
+
+/** Whole number, for tables and the live line. Rounding never turns it into 100%. */
+export function roughCoverage(fraction: number): string {
+  const pct = Math.round(fraction * 100);
+  return pct === 100 ? 'over 99%' : `${pct}%`;
 }

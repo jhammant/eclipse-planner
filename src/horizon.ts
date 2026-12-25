@@ -1,10 +1,8 @@
 /**
  * Local horizon profile: how high does the land rise, in every direction?
  *
- * This is the part that generic eclipse sites don't do, and it matters enormously
- * for August 2026 in the UK because the Sun is only 2–19° above the horizon
- * throughout. A hill or a terrace of houses that would be irrelevant for a midday
- * eclipse can hide this one completely.
+ * It decides everything when the Sun is low, as in the UK in August 2026 (2–19°).
+ * In August 2027 the Sun is high, so mostly tall buildings close by still matter.
  */
 
 import { preloadTiles, sampleElevation, settleTiles } from './dem';

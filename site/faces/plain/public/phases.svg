@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 112" fill="#ffcc52">
+  <defs>
+    <circle id="sun" r="25"/>
+    <g id="approach">
+      <use href="#sun" x="35"/>
+      <circle cx="1" cy="-8" r="25" fill="#123f38"/>
+      <use href="#sun" x="118"/>
+      <circle cx="104" cy="-3" r="25" fill="#123f38"/>
+    </g>
+    <path id="rays" stroke="#ffcc52" stroke-width="2" d="M0 -38v-15 M10 -37l2 -7 M19 -33l5 -9 M27 -27l5 -5"/>
+  </defs>
+  <g transform="translate(0 56)">
+    <path d="M0 0H420" stroke="#ffcc52" stroke-dasharray="2 5"/>
+    <use href="#approach"/>
+    <use href="#approach" transform="translate(420 0) rotate(180)"/>
+    <g transform="translate(210 0)">
+      <circle r="32" stroke="#fff5d7" stroke-width="3" fill="#09251f"/>
+      <use href="#rays"/><use href="#rays" transform="rotate(60)"/>
+      <use href="#rays" transform="rotate(120)"/><use href="#rays" transform="rotate(180)"/>
+      <use href="#rays" transform="rotate(240)"/><use href="#rays" transform="rotate(300)"/>
+    </g>
+  </g>
+</svg>

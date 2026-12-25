@@ -2,10 +2,10 @@
  * Live status line: how long until the eclipse, or what is happening right now.
  *
  * On the day this is the difference between a reference page and something people
- * keep open — "starts in 3h 12m" and then "happening now, 43% covered, look west".
+ * keep open — "starts in 3h 12m" and then "happening now, 43% covered".
  */
 
-import { compassPoint, formatTime, type Circumstances, type Frame } from './eclipse';
+import { compassPoint, formatTime as clock, peakTime, roughCoverage, type Circumstances, type Frame } from './eclipse.ts';
 
 export type Phase = 'before' | 'during' | 'after';
 
@@ -44,7 +44,8 @@ function humanGap(ms: number): string {
  * now" figure comes from the same source as everything else rather than a second,
  * subtly different calculation.
  */
-export function statusAt(now: Date, circ: Circumstances, frames: Frame[]): Status {
+export function statusAt(now: Date, circ: Circumstances, frames: Frame[], zone: string): Status {
+  const formatTime = (d: Date) => clock(d, zone);
   const begin = (circ.partialBegin ?? circ.peak).time;
   const end = (circ.partialEnd ?? circ.peak).time;
   const t = now.getTime();
@@ -54,7 +55,12 @@ export function statusAt(now: Date, circ: Circumstances, frames: Frame[]): Statu
     return {
       phase: 'before',
       headline: `Starts in ${humanGap(gap)}`,
-      detail: `First bite out of the Sun at ${formatTime(begin)}, maximum at ${formatTime(circ.peak.time)}.`,
+      detail: (circ.sunrise
+        ? `The Sun rises at ${formatTime(begin)} with the eclipse under way`
+        : `First bite out of the Sun at about ${formatTime(begin)}`) +
+        (circ.peakAt === 'sunrise' ? ', already past its deepest.'
+          : circ.peakAt ? `, most covered at sunset, ${peakTime(circ, zone)}.`
+          : `, maximum at ${peakTime(circ, zone)}.`),
       // Tick every second in the last few minutes, otherwise every half minute.
       refreshMs: gap < 5 * 60_000 ? 1000 : 30_000,
     };
@@ -71,16 +77,19 @@ export function statusAt(now: Date, circ: Circumstances, frames: Frame[]): Statu
         nearest = f;
       }
     }
-    const pct = Math.round((nearest?.obscuration ?? 0) * 100);
-    const dir = nearest ? `${compassPoint(nearest.sun.azimuth)}` : '';
+    // The nearest simulation frame can be tens of seconds away from now.
+    // Never display a live signal to remove glasses.
+    const covered = roughCoverage(nearest?.obscuration ?? 0);
+    const eyes = `${nearest ? `The Sun is in the ${compassPoint(nearest.sun.azimuth)}. ` : ''}Glasses on. This line is an estimate and can’t tell you when to take them off.`;
+    const finish = circ.sunset ? 'The Sun sets' : 'It finishes';
     const past = t > circ.peak.time.getTime();
 
     return {
       phase: 'during',
-      headline: `Happening now — ${pct}% covered`,
+      headline: `Happening now — ${covered} covered`,
       detail: past
-        ? `Past maximum; it finishes at ${formatTime(end)}. Look ${dir} — and only through eclipse glasses.`
-        : `Deepest at ${formatTime(circ.peak.time)}. Look ${dir} — and only through eclipse glasses.`,
+        ? `Past maximum. ${finish} at about ${formatTime(end)}. ${eyes}`
+        : `Deepest at about ${circ.peakAt ? 'sunset, ' : ''}${peakTime(circ, zone)}. ${eyes}`,
       refreshMs: 1000,
     };
   }
@@ -88,11 +97,7 @@ export function statusAt(now: Date, circ: Circumstances, frames: Frame[]): Statu
   return {
     phase: 'after',
     headline: 'It’s over',
-    // Verified with astronomy-engine from London, not from memory: the next
-    // partial visible here is 2 Aug 2027, and it is far better placed than this
-    // one — 42% covered with the Sun 40 degrees up rather than scraping 10.
-    detail: `The eclipse finished at ${formatTime(end)}. The next one visible from the UK is on
-      2 August 2027 — about 42% covered, and much higher in the sky.`,
+    detail: `${circ.sunset ? 'The Sun set' : 'The eclipse finished'} at ${formatTime(end)}.`,
     // Nothing further will change; check rarely in case the tab is left open.
     refreshMs: 60_000,
   };
