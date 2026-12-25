@@ -72,6 +72,7 @@ main > section, main > article { margin-bottom: 56px; }
 
 /* ---------- the planner's question box, in this face ---------- */
 .finder { border: 0; padding: 0; margin: 0 0 6px; gap: 10px 14px; }
+.finder-actions p { order: 1; margin: 0; }
 .search { gap: 0; max-width: 560px; }
 .search input { min-width: 0; border: 3px solid var(--ink); border-right: 0; border-radius: 0; background: var(--card); color: var(--ink); font: inherit; font-size: 1.12rem; padding: 14px 14px; }
 .search input::placeholder { color: var(--soft); opacity: 1; }
@@ -93,6 +94,7 @@ button.primary { background: var(--red); color: #fff; border-color: var(--ink); 
 .face-answer:empty { display: none; }
 .answer { background: var(--card); border: 3px solid var(--ink); box-shadow: 9px 9px 0 var(--shadow); padding: 16px 18px 6px; margin: 22px 9px 30px 0; max-width: 560px; }
 .figure { background: var(--shadow); padding: 16px 18px; margin: -16px -18px 14px; }
+.figure strong { display: block; margin-top: 10px; color: var(--spot); font-size: 1.12rem; line-height: 1.35; }
 .punched { display: block; height: clamp(84px, 22vw, 128px); width: auto; max-width: 100%; }
 .punched use { fill: var(--spot); }
 .punched.is-dark use { fill: var(--out); }
@@ -183,6 +185,7 @@ button.primary { background: var(--red); color: #fff; border-color: var(--ink); 
   .mark { width: 26px; height: 26px; }
 }
 @media (max-width: 350px) {
+  .search input { padding-inline: 8px; font-size: 1rem; }
   .object { width: 68px; top: 2px; }
   .ask-words h1 { padding-right: 60px; font-size: 2.1rem; }
 }

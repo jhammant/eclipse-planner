@@ -23,9 +23,13 @@ An old link to the homepage with a fragment such as
   because older browsers and Node versions still add an hour.
 - The clocks belong to each place. The first table gives the start of totality
   or the maximum of a partial eclipse. The UK table uses BST throughout.
-- Every time is an estimate for sea level: allow 15 seconds either way, and 30 within
-  50 km of the edge of the path, with totality or without. A length of totality has its own
-  margin: 10 seconds, and about 35 too long within 50 km of the southern edge. `tests/accuracy.test.mjs` holds the code to that. It works
+- Times are estimates for sea level. For times shown with seconds, allow 15 seconds
+  either way, or 30 within 50 km of the edge of the path. A peak shown without seconds
+  is rounded to the nearest minute, so allow 45 seconds either way, or 60 near the
+  edge. Other times without seconds are rounded down to the minute, so allow
+  75 seconds either way, or 90 near the edge.
+- A length of totality can be 10 seconds out, and about 35 seconds too long within
+  50 km of the southern edge. `tests/accuracy.test.mjs` holds the code to that. It works
   out the contacts a second way, from NASA's own Besselian elements (`tests/nasa.mjs`), for
   every town and for spots along both edges. Well inside the path the two differ by up to
   10 seconds, and close to the edge by up to 22. Our totality is usually the longer one: by up to
@@ -37,7 +41,9 @@ An old link to the homepage with a fragment such as
   100%, and the picture and the saved video keep a thin rim of Sun. `src/eclipse.ts` caps
   every figure before it leaves the file.
 - If the Sun rises or sets during the eclipse, times and shares cover only what can be
-  seen. In Singapore the figure is for sunset, not for the maximum 21 minutes later.
+  seen. If the best view is at sunrise or sunset, the pictures start or end there
+  and the clock shows that minute, rounded down. In Singapore the figure is for
+  sunset, 21 minutes before maximum.
 - The map is drawn at build time from NASA's table and Natural Earth's coastline.
 - Clear sky is the number of years from 1996 to 2025 with less than 30% cloud on
   2 August, at the full UTC hour nearest to maximum. ERA5 is a coarse grid
@@ -55,22 +61,40 @@ a colander, a clock, a countdown or a drawing shows. The tests check both.
 
 ## Checking a spot
 
-Vite renders the tables into HTML at build time. The skyline calculation runs
-in the browser after a search, a location request, a tap on the map or a shared pin.
+Vite renders the tables into HTML at build time. The browser checks the skyline
+once you choose a spot on the map, search for a building, open a link to an exact pin or
+get a precise location from your device.
 
-- **Names.** The name shown always belongs to the coordinates. A link holds coordinates
-  only, and a name in an old link is ignored. A name that fits several places is a
-  question, not an answer: Granada is in Spain and in Nicaragua (`src/namesakes.ts`). Only
-  results within 500 m of each other, in one country and one time zone, count as one place
-  (`src/hits.ts`).
+- **Names.** A shared link keeps the coordinates and any uncertainty. It leaves out
+  your search and ignores names in old links. A name that fits several places prompts
+  a question. Granada is in Spain and in Nicaragua (`src/namesakes.ts`). The planner
+  groups results only when their identity or street address matches and they share
+  a country and time zone (`src/hits.ts`).
+- **Town centres.** The towns on our list use the same sea-level times as their
+  own pages. Choose **Check your exact spot** and move the pin to check hills
+  and buildings. The distance to the furthest corner of a search result's bounding
+  box gives its radius. The planner treats a result as an area if its radius exceeds
+  100 m, except for houses, hotels and other buildings. Towns and postcodes count
+  as areas even when their radius is smaller.
 - **A new search** clears the old answer, picture and address first. An empty, failed or
   unanswered search says so and shows no answer. So does a link whose spot can't be read. A
   late answer from the browser about your location never replaces a newer question.
+- **Location accuracy.** With more than 100 m of uncertainty the planner skips the
+  skyline check and widens the margin around the path. Where totality is still
+  certain, it estimates the length at the centre and at 16 points around the circle.
+  It gives a range for a search area with known bounds, or for a rough device
+  location if the rim needs a larger allowance or the times or length could
+  fall outside the stated allowances. Both checks allow for rounding and the
+  measured differences from NASA. For a single length, that leaves 1.5 seconds
+  for variation from the rounded figure at the centre.
+  It subtracts the largest local allowance (10 or 35 seconds) from the
+  shortest estimate and adds 10 seconds to the longest, then rounds both ends
+  outwards to half minutes.
 - **Silence is not a no.** Every outside service has a time limit (`src/within.ts`). If the
   height tiles don't come, the page says it couldn't check the hills. "All" and "nowhere"
   are said only when every square was checked. A building service that reports an error with
-  status 200 has failed. The times and the
-  forecast don't wait for them.
+  status 200 has failed. An outline that cannot be closed also leaves the view
+  unconfirmed. The times and the forecast don't wait for these checks.
 
 Who gets what:
 
@@ -109,7 +133,13 @@ flowchart TD
 times and Sun positions. The planner traces rays through
 [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) with curvature
 and refraction corrections. It adds nearby [OpenStreetMap](https://www.openstreetmap.org/copyright)
-buildings via Overpass, using 8 m if both height and floor count are missing.
+buildings via Overpass. It joins the sections of each outline and includes
+courtyard walls in the skyline. A pin in a courtyard is outside. A pin inside
+a building gets “Unknown” for every sky clearance. Heights default to metres.
+The planner converts feet and inches and takes the tallest valid height in a list.
+Where a height is missing it estimates from the number of storeys. It uses the
+greatest height on the building or its outer walls, falling back to 8 m only
+when none of them has a usable height or storey count.
 [OpenFreeMap](https://openfreemap.org/) supplies the basemap. The nearby
 visibility scan checks hills only. Add any trees or fences yourself.
 

@@ -28,9 +28,10 @@ export interface Answer {
   kind: Kind;
   /** The Sun is fully covered at maximum, and we promise it. */
   dark: boolean;
-  /** Seconds of totality. 0 unless `kind` is total. */
+  /** Seconds at the centre. Show the range instead when the spot is uncertain. */
   seconds: number;
-  /** "4 min 41 s", or "" where there is none to promise. */
+  totalRange: Circumstances['totalRange'];
+  /** A length or range, or "" where there is none to promise. */
   length: string;
   /** Share of the Sun's area hidden at most, 0 to 1, capped where totality isn't promised. */
   fraction: number;
@@ -47,7 +48,7 @@ export interface Answer {
   zoneName: string;
   /** Maximum, to the minute. */
   maxClock: string;
-  /** Seconds to allow either way on every clock time. */
+  /** Seconds to allow either way before rounding. */
   margin: number;
   /** Seconds by which totality may be shorter than `seconds`. */
   tooLong: number;
@@ -65,7 +66,7 @@ export interface Answer {
   moonY: number;
   /** The Moon's radius in Sun radii. */
   moonR: number;
-  /** Five moments from first touch to last, evenly spaced, for small pictures. Empty until the whole eclipse is worked out. */
+  /** Five visible moments in time order, including the deepest. Empty until the whole eclipse is worked out. */
   steps: Step[];
 }
 
@@ -112,18 +113,35 @@ export function zoneName(zone: string, at: Date): string {
   return name === 'UTC' ? 'GMT' : name;
 }
 
+/** Round outwards to half minutes so neither end of the estimate gets cut off. */
+export function rangeLength({ shortest, longest }: NonNullable<Circumstances['totalRange']>): string {
+  const low = longLength(Math.floor(shortest / 30) * 30);
+  const high = longLength(Math.ceil(longest / 30) * 30);
+  return `between ${low} and ${high}, depending on where you stand`;
+}
+
 /** `frames` is the whole eclipse in even steps, as `timeline` gives it. */
 export function answerFrom(c: Circumstances, zone: string, name: string, frames: Frame[] = []): Answer {
   const total = c.totalSeconds > 0 && !c.edge && c.totalBegin !== null;
   const { sun, moon, separation } = c.peak;
   const [moonX, moonY] = offset(sun, moon);
   const shown = (frame: Frame | null) => (total ? frame : null);
+  const maxClock = peakTime(c, zone);
+
+  // Keep both ends. Replace the nearest inner picture unless the peak is itself an end.
+  const pictures = frames.length < 5 ? [] : [0, 0.25, 0.5, 0.75, 1].map(t => frames[Math.round(t * (frames.length - 1))]);
+  if (pictures.length) {
+    const distance = (i: number) => Math.abs(+pictures[i].time - +c.peak.time);
+    const nearest = [1, 2, 3].reduce((best, i) => distance(i) < distance(best) ? i : best);
+    pictures[c.peakAt === 'sunrise' ? 0 : c.peakAt === 'sunset' ? 4 : nearest] = c.peak;
+  }
   return {
     name,
     kind: c.edge ? 'edge' : total ? 'total' : 'partial',
     dark: total,
     seconds: total ? c.totalSeconds : 0,
-    length: total ? duration(c.totalSeconds) : '',
+    totalRange: c.totalRange,
+    length: c.totalRange ? rangeLength(c.totalRange) : total ? duration(c.totalSeconds) : '',
     fraction: c.peakObscuration,
     covered: coverage(c.peakObscuration),
     about: roughCoverage(c.peakObscuration),
@@ -131,7 +149,7 @@ export function answerFrom(c: Circumstances, zone: string, name: string, frames:
     ratio: moon.angularRadius / sun.angularRadius,
     zone,
     zoneName: zoneName(zone, c.peak.time),
-    maxClock: peakTime(c, zone),
+    maxClock,
     margin: c.margin,
     tooLong: c.tooLong,
     cut: c.peakAt,
@@ -144,12 +162,15 @@ export function answerFrom(c: Circumstances, zone: string, name: string, frames:
     compass: compassPoint(sun.azimuth),
     moonX, moonY,
     moonR: moon.angularRadius / sun.angularRadius,
-    // Five moments. The middle one is the deepest, which is not always halfway by the clock.
-    steps: frames.length < 5 ? [] : [0, 0.25, 0.5, 0.75, 1].map(t => frames[Math.round(t * (frames.length - 1))]).map((f, i) => {
-      if (i === 2) f = c.peak;
+    steps: pictures.map(f => {
       const [x, y] = offset(f.sun, f.moon);
-      // The deepest moment is rounded the way the answer rounds it, or the two would differ by a minute.
-      return { clock: i === 2 ? peakTime(c, zone) : formatTime(f.time, zone), moonX: x, moonY: y, moonR: f.moon.angularRadius / f.sun.angularRadius, fraction: i === 2 ? c.peakObscuration : f.obscuration, dark: total && (i === 2 || f.obscuration >= 1) };
+      const peak = f === c.peak;
+      const fraction = peak ? c.peakObscuration : f.obscuration;
+      return {
+        clock: peak ? maxClock : formatTime(f.time, zone),
+        moonX: x, moonY: y, moonR: f.moon.angularRadius / f.sun.angularRadius,
+        fraction, dark: total && (peak || fraction >= 1),
+      };
     }),
   };
 }
@@ -160,15 +181,25 @@ const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The answer in plain words, the same in every face, on every page and in the browser. A face may say more beside it, never instead. */
 export function plainAnswer(a: Answer): string {
+  if (a.totalRange) return `Total ${where(a.name)} for ${a.length}. Mid-eclipse at about ${a.maxClock} ${a.zoneName}.`;
   if (a.kind === 'total') return `Total ${where(a.name)} for about ${a.length}, from about ${a.second!.clock} ${a.zoneName}.`;
   if (a.kind === 'edge') return `${upper(a.name)} is on the edge of the path and may miss totality. Most covered at about ${a.maxClock} ${a.zoneName}.`;
-  return `Partial ${where(a.name)}: ${a.covered} of the Sun covered at about ${a.cut ? `${a.cut}, ` : ''}${a.maxClock} ${a.zoneName}.`;
+  if (a.cut) return `Partial ${where(a.name)}. Most covered at ${a.cut}, about ${a.maxClock} ${a.zoneName}, when ${a.covered} of the Sun is hidden.`;
+  return `Partial ${where(a.name)}: ${a.covered} of the Sun covered at about ${a.maxClock} ${a.zoneName}.`;
 }
 
 /** How far to trust the clock, and the length where one is given. */
-export function estimate(a: Pick<Answer, 'dark' | 'margin' | 'tooLong'>): string {
-  if (!a.dark) return `Times are estimates: allow ${a.margin} seconds either way.`;
-  return `Times are estimates: allow ${a.margin} seconds either way for the start and the end. ${lengthMargin(a)}`;
+export function estimate(a: Pick<Answer, 'dark' | 'margin' | 'tooLong' | 'totalRange' | 'cut'>): string {
+  if (a.totalRange) {
+    const { tooLong, tooShort } = a.totalRange;
+    return `The range allows for totality to be up to ${tooLong} seconds shorter or ${tooShort} seconds longer than we calculate. The clock times are for the centre of this area. Move the pin to where you’ll be for a closer estimate.`;
+  }
+  const seconds = a.dark
+    ? `Times are estimates: allow ${a.margin} seconds either way for the start and the end. ${lengthMargin(a)}`
+    : `Times are estimates. For times shown with seconds, allow ${a.margin} seconds either way.`;
+  if (a.cut) return `${seconds} Times without seconds are rounded down to the minute, so allow ${a.margin + 60} seconds either way.`;
+  const peak = `A peak shown without seconds is rounded to the nearest minute, so allow ${a.margin + 30} seconds either way.`;
+  return `${seconds} ${peak} Other times without seconds are rounded down to the minute, so allow ${a.margin + 60} seconds either way.`;
 }
 
 /** Said wherever one place's length is given. */

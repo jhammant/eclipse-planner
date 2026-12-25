@@ -238,10 +238,19 @@ for (const id of FACES) {
 
   test(`${id}: every time is called an estimate, with a margin`, () => {
     for (const p of all.filter(x => x.kind === 'place')) {
-      assert.ok(html[p.path].includes(`Times are estimates: allow ${p.place.answer.margin} seconds either way`), p.path);
+      const { dark, margin } = p.place.answer;
+      const text = visible(html[p.path]);
+      assert.ok(text.includes(`allow ${margin} seconds either way`), p.path);
+      assert.ok(text.includes(`rounded down to the minute, so allow ${margin + 60} seconds either way`), p.path);
+      if (!dark) {
+        assert.match(text, /nearest minute/, p.path);
+        assert.ok(text.includes(`allow ${margin + 30} seconds either way`), p.path);
+      }
     }
     assert.equal(town('Sana’a').answer.margin, 30);
-    assert.match(visible(html['index.html']), /Allow 15 seconds either way for every clock time, and 30 within 50 km of the edge/);
+    assert.match(visible(html['index.html']), /15 seconds either way.*30 within 50 km of the edge/);
+    assert.match(visible(html['index.html']), /nearest minute.*45 seconds either way.*60 within 50 km of the edge/);
+    assert.match(visible(html['index.html']), /rounded down to the minute.*75 seconds either way.*90 within 50 km of the edge/);
   });
 
   test(`${id}: where the Foreign Office advises against going, the page says that first`, () => {
@@ -347,7 +356,7 @@ test('Privacy names every service the code calls, how exactly, and the counter o
   };
 
   for (const host of hosts) assert.ok(named[host] && privacy(false).includes(named[host]), `${host} is not on the Privacy page`);
-  assert.match(privacy(false), /a town from our list included, your browser then asks these services/);
+  assert.match(privacy(false), /even for a town from our list.*only asks for heights and buildings when you choose a precise spot/);
   assert.match(privacy(false), /coordinates, to about 10 metres/);
   assert.match(privacy(false), /coordinates, to about 1 kilometre/);
   assert.match(readFileSync('src/buildings.ts', 'utf8'), /lat\.toFixed\(4\)\},\$\{lng\.toFixed\(4\)\}\);\n/);
@@ -465,4 +474,51 @@ test('a calendar file escapes commas and folds long lines', () => {
   assert.ok(lines.includes('SUMMARY:One\\, two\\; three'));
   assert.ok(lines.some(line => line.startsWith(' ')));
   for (const line of lines) assert.ok(Buffer.byteLength(line) <= 75);
+});
+
+test('Bring a Colander puts the short search notice after the answer and links to the full details', () => {
+  const front = built.a.html['index.html'];
+  const notice = front.match(/<p class="privacy" id="search-privacy">([^\n]+?)<\/p>/);
+  assert.ok(notice.index > front.indexOf('id="face-answer"'));
+  assert.match(notice[1], /OpenStreetMap.*house number.*exact spot/);
+  assert.match(notice[1], /href="privacy.html"/);
+  assert.match(visible(built.a.html['privacy.html']), /town from our own list.*another place of that name.*OpenStreetMap’s address service.*names and your house number/);
+});
+
+test('the colander gives the punched figure one visible, accessible duration', () => {
+  const figure = built.a.html['places/luxor.html'].match(/class="figure">([\s\S]*?)<\/div>/)[1];
+
+  assert.equal(visible(figure), '6 min 25 s of darkness');
+  assert.match(figure, /<svg [^>]*aria-hidden="true"/);
+  assert.doesNotMatch(figure, /aria-label=/);
+});
+
+test('the colander offers a town to try under the search box', () => {
+  const finder = built.a.html['index.html'].split('</form>')[1].split('</section>')[0];
+
+  assert.match(finder, /<button [^>]*data-town="Luxor"[^>]*>Try Luxor<\/button>/);
+  assert.match(visible(finder), /kitchen colander.*hundreds of little suns with a bite out of them/);
+});
+
+test('the colander names the planning dates in each download', () => {
+  const files = calendars(s);
+  for (const p of s.all) {
+    const words = visible(built.a.html[p.path].split('class="remind">')[1].split('</section>')[0]);
+    const dates = [...files['calendar/' + p.slug + '-before.ics'].matchAll(/DTSTART;VALUE=DATE:(\d{4})(\d{2})(\d{2})/g)];
+
+    assert.match(words, /Save the eclipse day/, p.name);
+    assert.equal(dates.length, 3, p.name);
+    assert.match(words, /Save three planning dates/, p.name);
+    for (const [, year, month, date] of dates) assert.ok(words.includes(day([year, month, date].join('-')).replace(' 2027', '')), p.name);
+    assert.doesNotMatch(words, /Decide by/);
+  }
+});
+
+test('partial eclipse calendar summaries use the coverage and local time from the answer', () => {
+  const files = calendars(s);
+  for (const { slug, answer } of s.all.filter(p => p.answer.kind === 'partial')) {
+    const file = files['calendar/' + slug + '.ics'].replace(/\r\n /g, '');
+    const summary = file.match(/^SUMMARY:(.+)$/m)[1];
+    assert.ok(summary.includes(answer.covered + ' covered at about ' + answer.maxClock + ' ' + answer.zoneName), summary);
+  }
 });

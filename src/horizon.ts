@@ -5,7 +5,7 @@
  * In August 2027 the Sun is high, so mostly tall buildings close by still matter.
  */
 
-import { preloadTiles, sampleElevation, settleTiles } from './dem';
+import { preloadTiles, sampleElevation, settleTiles } from './dem.ts';
 
 const EARTH_RADIUS = 6371000;
 /**
@@ -152,6 +152,22 @@ export async function computeHorizon(
   };
 }
 
+const wrap = (degrees: number) => ((degrees % 360) + 360) % 360;
+
+/** Fractional index along an evenly sampled arc, clamped to the nearer end in the gap. */
+function samplePosition(samples: HorizonSample[], azimuth: number): number {
+  if (samples.length < 2) return 0;
+  const first = samples[0].azimuth;
+  const last = samples.length - 1;
+  const step = samples[1].azimuth - first;
+  if (step <= 0) return 0;
+
+  const offset = wrap(azimuth - first);
+  const span = samples[last].azimuth - first;
+  if (offset > span) return offset - span < 360 - offset ? last : 0;
+  return Math.min(last, offset / step);
+}
+
 /**
  * Skyline altitude at an arbitrary azimuth, linearly interpolated.
  *
@@ -163,24 +179,9 @@ export async function computeHorizon(
 export function horizonAt(profile: HorizonProfile, azimuth: number): number {
   const { samples } = profile;
   if (!samples.length) return 0;
-  if (samples.length === 1) return samples[0].altitude;
-
-  const first = samples[0].azimuth;
-  const step = samples[1].azimuth - first;
-  if (step <= 0) return samples[0].altitude;
-
-  // Bring the query into the same revolution as the profile's start.
-  let az = azimuth;
-  while (az - first > 180) az -= 360;
-  while (az - first < -180) az += 360;
-
-  const pos = (az - first) / step;
-  // Clamp outside the profiled arc. Extrapolating between the first and last
-  // sample (as the old scan did on a miss) invented a skyline that isn't there.
-  if (pos <= 0) return samples[0].altitude;
-  if (pos >= samples.length - 1) return samples[samples.length - 1].altitude;
-
+  const pos = samplePosition(samples, azimuth);
   const i = Math.floor(pos);
+  if (i === samples.length - 1) return samples[i].altitude;
   const t = pos - i;
   return samples[i].altitude + (samples[i + 1].altitude - samples[i].altitude) * t;
 }
@@ -201,7 +202,7 @@ export function withBuildings(
   if (!bins.size) return profile;
 
   const samples = profile.samples.map((s) => {
-    const b = bins.get(Math.round(s.azimuth * 2) / 2);
+    const b = bins.get(wrap(Math.round(s.azimuth * 2) / 2));
     if (b && b.altitude > s.altitude) {
       return {
         azimuth: s.azimuth,
@@ -219,14 +220,8 @@ export function withBuildings(
 
 /** What forms the skyline at a given azimuth — terrain or a building. */
 export function obstructionAt(profile: HorizonProfile, azimuth: number): HorizonSample | null {
-  const az = ((azimuth % 360) + 360) % 360;
-  let best: HorizonSample | null = null;
-  let bestDelta = Infinity;
-  for (const s of profile.samples) {
-    const d = Math.abs(s.azimuth - az);
-    if (d < bestDelta) { bestDelta = d; best = s; }
-  }
-  return best;
+  const { samples } = profile;
+  return samples[Math.round(samplePosition(samples, azimuth))] ?? null;
 }
 
 /**

@@ -331,3 +331,28 @@ test('the route and the travel links name Somalia and Sudan', () => {
   assert.match(html, /The path crosses [^.]*Sudan[^.]*Somalia/);
   for (const country of ['somalia', 'sudan']) assert.match(html, new RegExp(`href="https://www.gov.uk/foreign-travel-advice/${country}"`));
 });
+
+test('the five pictures stay in daylight and in clock order, even near sunrise or sunset', async () => {
+  const { answerFrom, plainAnswer } = await import('../site/answer.ts');
+  for (const [lat, lng] of [
+    [1.3521, 103.8198], [0, 103], [4, 103], [6, 103], [10, 103], [12, 103],
+    [22, -55], [25, -55], [34, -55], [35, -50], [30, -43],
+  ]) {
+    const observer = sky.observerAt(lat, lng, 0);
+    const c = sky.circumstances(observer);
+    const zone = zoneAt(lat, lng);
+    const a = answerFrom(c, zone, 'this spot', sky.timeline(c, observer));
+
+    assert.ok(c.sunrise || c.sunset);
+    const times = a.steps.map(s => s.clock);
+    assert.equal(times.length, 5);
+    assert.deepEqual(times, [...times].sort(), `${lat}, ${lng}: ${times.join(', ')}`);
+    assert.equal(times[0], a.first.clock.slice(0, 5));
+    assert.equal(times.at(-1), a.last.clock.slice(0, 5));
+    if (!a.cut) continue;
+    const best = a.cut === 'sunrise' ? a.steps[0] : a.steps.at(-1);
+    assert.equal(best.clock, a.maxClock);
+    assert.equal(best.fraction, a.fraction);
+    assert.match(plainAnswer(a), new RegExp(`most covered at ${a.cut}`, 'i'));
+  }
+});
