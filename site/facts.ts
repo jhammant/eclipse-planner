@@ -20,7 +20,7 @@ export const READ = '2026-12-23';
  * The day all twelve Foreign Office pages were last read, warnings included.
  * `node scripts/advice.mjs` reads their status again and says what changed.
  */
-export const ADVICE_READ = '2026-12-24';
+export const ADVICE_READ = '2026-12-25';
 
 const source = (name: string, url: string, lasts: number, read = READ): Source => ({ name, url, read, lasts });
 
