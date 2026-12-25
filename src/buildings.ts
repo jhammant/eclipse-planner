@@ -12,7 +12,7 @@
  */
 
 import { LIMITS_MS, within } from './within.ts';
-import { preloadTiles, sampleElevation, settleTiles } from './dem';
+import { preloadTiles, sampleElevation, settleTiles } from './dem.ts';
 
 const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
@@ -30,34 +30,53 @@ const METRES_PER_LEVEL = 3.2;
 /** Used when a footprint has neither `height` nor `building:levels`. */
 const DEFAULT_HEIGHT_M = 8;
 
+// Closer than this the pin and the mapped outline are indistinguishable.
+// Don't divide by a near-zero distance or silently discard a possible wall.
+const OUTLINE_TOLERANCE_M = 0.3;
+
 const EARTH_RADIUS = 6371000;
 const REFRACTED_RADIUS = EARTH_RADIUS / (1 - 0.13);
 
+type Point = [number, number];
+type Line = Point[];
+interface Member { type: string; role: string; ref?: number; geometry?: { lat: number; lon: number }[] }
+
 export interface BuildingRing {
   /** [lng, lat] pairs. */
-  ring: Array<[number, number]>;
+  ring: Line;
+  holes?: Line[];
   /** Height above its own ground level, metres. */
   height: number;
 }
 
-/** Parse an OSM height tag: "25", "25 m", "25.5m" all mean 25-ish metres. */
-function parseHeight(tags: Record<string, string> | undefined): number {
-  if (!tags) return DEFAULT_HEIGHT_M;
+/** An unmarked height is in metres. Only accept a complete measurement. */
+function heightInMetres(text: string): number {
+  const metric = text.match(/^(\d+(?:\.\d+)?)\s*m?$/i);
+  if (metric) return Number(metric[1]);
+  const feet = text.match(/^(\d+(?:\.\d+)?)\s*(?:ft|')$/i);
+  if (feet) return Number(feet[1]) * 0.3048;
+  const mixed = text.match(/^(\d+)\s*'\s*(\d+(?:\.\d+)?)\s*"$/);
+  if (mixed && Number(mixed[2]) < 12) return (12 * Number(mixed[1]) + Number(mixed[2])) * 0.0254;
+  return 0;
+}
 
-  const raw = tags.height ?? tags['building:height'];
-  if (raw) {
-    const v = parseFloat(String(raw).replace(/[^0-9.]/g, ''));
-    if (Number.isFinite(v) && v > 0) return v;
+/** OSM lists alternatives with semicolons. Keep the tallest usable value. */
+function highest(raw: string | undefined, parse: (text: string) => number): number {
+  let best = 0;
+  for (const part of String(raw ?? '').split(';')) {
+    const value = parse(part.trim());
+    if (Number.isFinite(value)) best = Math.max(best, value);
   }
+  return best;
+}
 
-  const levels = tags['building:levels'];
-  if (levels) {
-    const v = parseFloat(String(levels).replace(/[^0-9.]/g, ''));
-    // + 1 m so a flat roof parapet isn't systematically under-counted.
-    if (Number.isFinite(v) && v > 0) return v * METRES_PER_LEVEL + 1;
-  }
-
-  return DEFAULT_HEIGHT_M;
+/** Zero means no usable tag. Apply the fallback only after checking the whole footprint. */
+function taggedHeight(tags: Record<string, string> | undefined): number {
+  const height = highest(tags?.height ?? tags?.['building:height'], heightInMetres);
+  if (height) return height;
+  const levels = highest(tags?.['building:levels'], text => /^\d+(?:\.\d+)?$/.test(text) ? Number(text) : 0);
+  // + 1 m so a flat roof parapet isn't systematically under-counted.
+  return levels ? levels * METRES_PER_LEVEL + 1 : 0;
 }
 
 /** Four decimals are about 10 metres: enough to find what stands within 1.5 km, and no more than that. */
@@ -68,6 +87,50 @@ function overpassQuery(lat: number, lng: number, radius: number): string {
   relation["building"]["type"="multipolygon"](around:${radius},${lat.toFixed(4)},${lng.toFixed(4)});
 );
 out geom;`;
+}
+
+const samePoint = (a: Point, b: Point) => a[0] === b[0] && a[1] === b[1];
+
+/** Join by shared end points. Never invent a wall across a gap in the data. */
+function joinRings(members: Member[]): Line[] {
+  const lines = members.map(({ geometry }) => {
+    if (!geometry || geometry.length < 2) throw new Error('Missing building geometry');
+    return geometry.map(({ lon, lat }): Point => {
+      if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90)
+        throw new Error('Invalid building point');
+      return [lon, lat];
+    });
+  });
+  const rings: Line[] = [];
+  while (lines.length) {
+    const ring = lines.pop()!;
+    while (!samePoint(ring[0], ring.at(-1)!)) {
+      const end = ring.at(-1)!;
+      const i = lines.findIndex(line => samePoint(end, line[0]) || samePoint(end, line.at(-1)!));
+      if (i < 0) throw new Error('Open building outline');
+      const [next] = lines.splice(i, 1);
+      if (!samePoint(end, next[0])) next.reverse();
+      ring.push(...next.slice(1));
+    }
+    if (ring.length < 4) throw new Error('Incomplete building outline');
+    rings.push(ring);
+  }
+  return rings;
+}
+
+function inRing(lng: number, lat: number, ring: Line): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Courtyard walls contribute to the skyline too. */
+function wallsOf(buildings: BuildingRing[]) {
+  return buildings.flatMap(b => b.holes ? [b, ...b.holes.map(ring => ({ ring, height: b.height }))] : b);
 }
 
 const cache = new Map<string, Promise<BuildingRing[] | null>>();
@@ -90,8 +153,9 @@ export async function fetchBuildings(
     const body = overpassQuery(lat, lng, radius);
 
     for (const endpoint of OVERPASS_ENDPOINTS) {
+      let data;
       try {
-        const data = await within(LIMITS_MS.buildings, async (signal) => {
+        data = await within(LIMITS_MS.buildings, async (signal) => {
           const res = await fetch(endpoint, { method: 'POST', body, signal });
           if (!res.ok) throw new Error('No building data');
           const answer = await res.json();
@@ -99,32 +163,52 @@ export async function fetchBuildings(
           if (answer.remark || !Array.isArray(answer.elements)) throw new Error('Incomplete building data');
           return answer;
         });
+      } catch {
+        continue; // Try the next mirror.
+      }
+      try {
         const out: BuildingRing[] = [];
 
+        // A tagged outer way may arrive before or after its relation. Keep its
+        // height without drawing it twice and filling in the courtyard.
+        const wayHeights = new Map<number, number>();
         for (const el of data.elements) {
-          const height = parseHeight(el.tags);
-
-          if (el.type === 'way' && Array.isArray(el.geometry)) {
-            const ring = el.geometry
-              .filter((p: { lat?: number; lon?: number }) => p && p.lat != null && p.lon != null)
-              .map((p: { lat: number; lon: number }) => [p.lon, p.lat] as [number, number]);
-            if (ring.length >= 3) out.push({ ring, height });
-          } else if (el.type === 'relation' && Array.isArray(el.members)) {
-            for (const m of el.members) {
-              if (m.role !== 'outer' || !Array.isArray(m.geometry)) continue;
-              const ring = m.geometry
-                .filter((p: { lat?: number; lon?: number }) => p && p.lat != null && p.lon != null)
-                .map((p: { lat: number; lon: number }) => [p.lon, p.lat] as [number, number]);
-              if (ring.length >= 3) out.push({ ring, height });
-            }
+          if (el.type === 'way' && el.id != null) wayHeights.set(el.id, taggedHeight(el.tags));
+        }
+        const outerWays = new Set<number>();
+        for (const el of data.elements) {
+          if (el.type !== 'relation') continue;
+          const members = (el.members as Member[]).filter(m => m.type === 'way');
+          const walls = members.filter(m => m.role === 'outer' || m.role === '');
+          let height = taggedHeight(el.tags);
+          for (const wall of walls) {
+            if (wall.ref == null) continue;
+            outerWays.add(wall.ref);
+            height = Math.max(height, wayHeights.get(wall.ref) ?? 0);
           }
+          const shells: BuildingRing[] = joinRings(walls).map(ring => ({ ring, height: height || DEFAULT_HEIGHT_M }));
+          if (!shells.length) throw new Error('Missing building outline');
+          for (const hole of joinRings(members.filter(m => m.role === 'inner'))) {
+            // A courtyard can touch the outer wall at its first vertex.
+            const shell = shells.find(b => hole.some(point => inRing(...point, b.ring)));
+            if (!shell) throw new Error('Courtyard outside building');
+            (shell.holes ??= []).push(hole);
+          }
+          out.push(...shells);
+        }
+        for (const el of data.elements) {
+          if (el.type === 'relation' || outerWays.has(el.id)) continue;
+          const [ring] = joinRings([el]);
+          const height = wayHeights.get(el.id) ?? taggedHeight(el.tags);
+          out.push({ ring, height: height || DEFAULT_HEIGHT_M });
         }
         return out;
       } catch {
-        // Try the next mirror.
+        // A mapped but unreadable building cannot be ruled out by an empty mirror.
+        break;
       }
     }
-    // Every mirror failed. Drop the cache entry so a retry can actually re-query.
+    // Drop the cache entry so a retry can actually re-query.
     cache.delete(key);
     return null;
   })();
@@ -163,17 +247,17 @@ function normaliseAzimuth(a: number): number {
  * wall close by covers the azimuths it really occupies.
  *
  * Returns one entry per azimuth bin (of width `azimuthStep`), holding the highest
- * building silhouette in that direction.
+ * building silhouette in that direction. Null if the pin is on the outline.
  */
 export function buildingSkyline(
   buildings: BuildingRing[],
   observer: { lat: number; lng: number; eyeElevation: number },
   azimuthStep = 0.5,
-): Map<number, BuildingSample> {
+): Map<number, BuildingSample> | null {
   const bins = new Map<number, BuildingSample>();
   const mpd = metresPerDegree(observer.lat);
 
-  for (const b of buildings) {
+  for (const b of wallsOf(buildings)) {
     // Ground under the building, so height is measured from the right datum.
     const mid = b.ring[Math.floor(b.ring.length / 2)];
     const groundElev = sampleElevation(mid[0], mid[1]);
@@ -188,6 +272,14 @@ export function buildingSkyline(
       const dy1 = (lat1 - observer.lat) * mpd.lat;
       const dx2 = (lng2 - observer.lng) * mpd.lng;
       const dy2 = (lat2 - observer.lat) * mpd.lat;
+
+      // Check the closest point on the segment, even if it falls between rays.
+      const ex = dx2 - dx1;
+      const ey = dy2 - dy1;
+      const lengthSquared = ex * ex + ey * ey;
+      if (!lengthSquared) continue; // Repeated vertex closing a ring.
+      const t = Math.max(0, Math.min(1, -(dx1 * ex + dy1 * ey) / lengthSquared));
+      if (Math.hypot(dx1 + t * ex, dy1 + t * ey) <= OUTLINE_TOLERANCE_M) return null;
 
       // Walk the azimuth range this edge spans and fill EVERY bin in it. Sampling
       // the edge at fixed spacing instead would leave gaps: a wall 76 m away with
@@ -204,9 +296,6 @@ export function buildingSkyline(
       // A wall seen exactly end-on spans no azimuth and cannot occlude anything.
       if (Math.abs(sweep) < 1e-6) continue;
 
-      const ex = dx2 - dx1;
-      const ey = dy2 - dy1;
-
       for (let s = 0; s <= steps; s++) {
         const azimuth = normaliseAzimuth(az1 + (sweep * s) / steps);
         const ux = Math.sin((azimuth * Math.PI) / 180);
@@ -218,13 +307,13 @@ export function buildingSkyline(
         if (Math.abs(det) < 1e-9) continue;
         const dist = (ex * dy1 - dx1 * ey) / det;
         const along = (ux * dy1 - uy * dx1) / det;
-        if (dist <= 5 || along < -0.001 || along > 1.001) continue;
+        if (dist <= OUTLINE_TOLERANCE_M || along < -0.001 || along > 1.001) continue;
 
         const drop = (dist * dist) / (2 * REFRACTED_RADIUS);
         const altitude =
           (Math.atan2(topElev - observer.eyeElevation - drop, dist) * 180) / Math.PI;
 
-        const bin = Math.round(azimuth / azimuthStep) * azimuthStep;
+        const bin = normaliseAzimuth(Math.round(azimuth / azimuthStep) * azimuthStep);
         const prev = bins.get(bin);
         if (!prev || altitude > prev.altitude) {
           bins.set(bin, { azimuth: bin, altitude, distance: dist });
@@ -238,7 +327,7 @@ export function buildingSkyline(
 
 /** Load the DEM tiles the building footprints sit on. */
 export async function preloadBuildingTiles(buildings: BuildingRing[]): Promise<void> {
-  const pts = buildings.map((b) => {
+  const pts = wallsOf(buildings).map((b) => {
     const mid = b.ring[Math.floor(b.ring.length / 2)];
     return { lng: mid[0], lat: mid[1] };
   });
@@ -251,7 +340,7 @@ export async function preloadBuildingTiles(buildings: BuildingRing[]): Promise<v
  * The footprint containing a point, if any (even-odd ray casting; Overpass `out
  * geom` rings are closed and stored as [lng, lat]).
  *
- * Geocoding a house number or postcode returns the building's centroid, and an
+ * Geocoding a house number can return the building's centroid, and an
  * indoor GPS fix does the same. The observer's own walls are then 6-14 m away and
  * would be modelled as a wrap-around obstruction tens of degrees high, producing a
  * confident and completely wrong "hidden" for the most common way people arrive.
@@ -261,17 +350,5 @@ export function containingBuilding(
   lat: number,
   buildings: BuildingRing[],
 ): BuildingRing | null {
-  for (const b of buildings) {
-    let inside = false;
-    const r = b.ring;
-    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-      const [xi, yi] = r[i];
-      const [xj, yj] = r[j];
-      if (yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) {
-        inside = !inside;
-      }
-    }
-    if (inside) return b;
-  }
-  return null;
+  return buildings.find(b => inRing(lng, lat, b.ring) && !b.holes?.some(h => inRing(lng, lat, h))) ?? null;
 }

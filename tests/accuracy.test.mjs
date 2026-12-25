@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { nasa } from './nasa.mjs';
+import { answerFrom, longLength } from '../site/answer.ts';
+import { destination } from '../src/horizon.ts';
 import { circumstances, kmInside, observerAt } from '../src/eclipse.ts';
 import { findPlace, places } from '../src/places.ts';
 
@@ -61,7 +63,9 @@ test('hundreds of spots across the path stay within the margin, up to the edge o
         if (!c?.totalSeconds || c.edge || c.peak.sun.altitude < 5) continue;
         const n = nasa(lat, lng);
         const off = Math.max(apart(c.totalBegin, n.second), apart(c.totalEnd, n.third));
-        assert.ok(c.totalSeconds - n.seconds <= c.tooLong && n.seconds - c.totalSeconds <= 10, `${lat}, ${lng}: ${(c.totalSeconds - n.seconds).toFixed(1)} s, we allow ${c.tooLong}`);
+        // The planner reserves the other 1.5 seconds for rounding and uncertainty in the location.
+        const difference = c.totalSeconds - n.seconds;
+        assert.ok(difference <= c.tooLong - 1.5 && -difference <= 8.5, `${lat}, ${lng}: ${difference.toFixed(1)} s`);
         assert.ok(n.seconds > 0, `${lat}, ${lng}: we promise totality and NASA gives none`);
         assert.ok(off <= c.margin, `${lat}, ${lng}, ${kmInside(limits, lat, lng).toFixed(1)} km inside: ${off.toFixed(1)} s`);
         worst[c.margin] = Math.max(worst[c.margin], off);
@@ -85,5 +89,79 @@ test('within 3 km of a limit on either side nothing is decided', () => {
       for (const km of [-2, -0.5, 0.5, 2]) assert.equal(ours(lat + (inward * km) / 111.2, lng).edge, true, `${side} ${row.ut} ${km}`);
       assert.equal(ours(lat - (inward * 60) / 111.2, lng).edge, false);
     }
+  }
+});
+
+test('a 12 km circle spans both sides of the pin and follows the slant of the path', () => {
+  const at = (lat, radius) => circumstances(observerAt(lat, 32.65, 0), undefined, radius);
+  const rough = at(27.1, 12000);
+
+  assert.ok(rough.totalRange);
+  const { shortest, longest } = rough.totalRange;
+  assert.ok(shortest < ours(27.2, 32.65).totalSeconds);
+  assert.ok(longest > ours(27, 32.65).totalSeconds);
+  // The extremes are roughly north-east and south-west, beyond the north and south readings.
+  assert.ok(shortest < 110 && longest > 240);
+  assert.equal(at(27.1, 100).totalRange, null);
+  const crossing = at(27.2, 12000);
+  assert.ok(crossing.edge);
+  assert.equal(crossing.totalRange, null);
+});
+
+// Check the words shown to visitors against a finer sweep than the planner uses.
+for (const [lat, lng, radius, low, high] of [
+  [25.83, 30.955, 25000, 60, 330],   // Southern limit, short totality on the rim.
+  [33.528, 11.783, 25000, 90, 330],  // Shortest between two sampled bearings.
+  [36.346, -10.922, 1000, 90, 150],  // Northern limit, NASA gives a longer maximum.
+  [26.628, 32.408, 25000, 270, 390],
+  [31.464, 20.146, 2108, 300, 360], // Location and model errors together exceed 10 seconds.
+]) {
+  test(`the stated range covers NASA’s durations around ${lat}, ${lng}`, () => {
+    const c = circumstances(observerAt(lat, lng, 0), undefined, radius);
+    const answer = answerFrom(c, 'UTC', 'this spot');
+
+    assert.equal(answer.length, `between ${longLength(low)} and ${longLength(high)}, depending on where you stand`);
+    for (let bearing = 0; bearing < 360; bearing += 5) {
+      const point = destination(lat, lng, bearing, radius);
+      const { seconds } = nasa(point.lat, point.lng);
+      assert.ok(low <= seconds && seconds <= high, `${bearing}°: ${seconds} s`);
+    }
+  });
+}
+
+for (const lat of [27.24, 24.47, 25.7]) {
+  test(`no duration jump at a kilometre of uncertainty at ${lat}`, () => {
+    const lengths = [];
+    for (const radius of [999, 1001]) {
+      const c = circumstances(observerAt(lat, 32.65, 0), undefined, radius);
+      assert.equal(c.edge, false);
+      lengths.push(answerFrom(c, 'UTC', 'this spot').length);
+      const low = c.totalRange?.shortest ?? Math.round(c.totalSeconds) - c.tooLong;
+      const high = c.totalRange?.longest ?? Math.round(c.totalSeconds) + 10;
+      for (let bearing = 0; bearing < 360; bearing += 5) {
+        const point = destination(lat, 32.65, bearing, radius);
+        const { seconds } = nasa(point.lat, point.lng);
+        assert.ok(low <= seconds && seconds <= high, `${radius} m at ${bearing}°: ${seconds} outside ${low}–${high}`);
+      }
+    }
+    assert.equal(lengths[0], lengths[1]);
+  });
+}
+
+test('a steady duration can still put the start or end outside the clock allowance', () => {
+  for (const [lat, lng, radius] of [
+    [25.6872, 32.6396, 15000], [25.6872, 32.6396, 10000],
+    [25.5, 33.2, 25000], [34.7406, 10.7603, 10000],
+  ]) {
+    const c = circumstances(observerAt(lat, lng, 0), undefined, radius);
+    let worst = 0;
+    for (let bearing = 0; bearing < 360; bearing += 5) {
+      const point = destination(lat, lng, bearing, radius);
+      const n = nasa(point.lat, point.lng);
+      worst = Math.max(worst, apart(c.totalBegin, n.second), apart(c.totalEnd, n.third));
+    }
+
+    assert.ok(worst > c.margin, 'the circle exceeds the allowance for one spot');
+    assert.ok(c.totalRange, `${lat} at ${radius} m: contacts up to ${worst} s away`);
   }
 });

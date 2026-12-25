@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { duration, formatTime } from '../src/eclipse.ts';
 import { estimate, lengthMargin, longLength, plainAnswer, toMinute, type Answer, type Contact } from './answer.ts';
-import { calendar, type CalendarEvent } from './calendar.ts';
+import { calendar, calendarAdvice, type CalendarEvent } from './calendar.ts';
 import { counter } from './counter.ts';
 import { eyeRule, eyeWords, NASA_SAFETY } from './eyes.ts';
 import { advice, ADVICE_READ, adviceCountries, cite, day, entry, mark, READ, sources, WARNINGS, type Source } from './facts.ts';
@@ -44,12 +44,24 @@ export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 const read = (name: string) => readFileSync(fileURLToPath(new URL(`../src/${name}`, import.meta.url)), 'utf8');
 
 /** The question box and the planner under it. `#face-answer` is where a face writes its own answer. */
-export function spot(words: { placeholder?: string; button?: string; label?: string } = {}): string {
-  return read('spot.html')
+export function spot(words: { placeholder?: string; button?: string; label?: string; answerFirst?: boolean; example?: string } = {}): string {
+  let template = read('spot.html');
+  let privacy = '';
+  if (words.answerFirst) {
+    // Keep the input still when typing removes the countdown for the old pin.
+    template = template
+      .replace(/(<div class="status"[^>]*>[\s\S]*?<\/div>)([\s\S]*?<\/section>)/, '$2\n    $1')
+      .replace(/<p class="privacy" id="search-privacy">.*?<\/p>/, '');
+    privacy = `<p class="privacy" id="search-privacy">OpenStreetMap gets searches for unlisted places and namesakes. Leave out names and your house number. Map, height, building and weather services get your area or exact spot. <a href="privacy.html">Privacy</a></p>`;
+  }
+  return template
+    .replace('<div class="finder-actions">', `<div class="finder-actions">${words.example ?? ''}`)
     .replace('placeholder="Town or postcode"', `placeholder="${words.placeholder ?? 'Town or postcode'}"`)
     .replace('<label class="sr-only" for="place-search">Town, street or postcode</label>', `<label class="sr-only" for="place-search">${words.label ?? 'Town, street or postcode'}</label>`)
     .replace('<button type="submit" id="search-go">Check</button>', `<button type="submit" id="search-go">${words.button ?? 'Check'}</button>`)
-    .replace('<div class="layout" hidden>', '<div id="face-answer" class="face-answer" aria-live="polite"></div>\n    <div class="layout" hidden>');
+    .replace('<div class="layout" hidden>', `<div id="face-answer" class="face-answer" aria-live="polite"></div>
+    ${privacy}
+    <div class="layout" hidden>`);
 }
 
 // ---------------------------------------------------------------- safety
@@ -132,9 +144,9 @@ const zoned = (c: Contact | null, a: Answer) => (c ? `${c.clock} ${a.zoneName}` 
 
 function dayEvent(p: PlaceData): CalendarEvent {
   const a = p.answer;
-  const summary = a.kind === 'total' ? `Total eclipse in ${p.name}: about ${a.length} from about ${a.second!.clock}`
-    : a.kind === 'edge' ? `Eclipse in ${p.name}: on the edge of the path, most covered at ${a.maxClock}`
-    : `Partial eclipse in ${p.name}: ${a.about} covered at ${a.maxClock}`;
+  const summary = a.kind === 'total' ? `Total eclipse in ${p.name}: about ${a.length} from about ${zoned(a.second, a)}`
+    : a.kind === 'edge' ? `Eclipse in ${p.name}: on the edge of the path, most covered at about ${a.maxClock} ${a.zoneName}`
+    : `Partial eclipse in ${p.name}: ${a.covered} covered at about ${a.maxClock} ${a.zoneName}`;
   const lines = [
     eyeWords(a.dark),
     `Glasses marked ISO 12312-2. NASA on watching safely: ${NASA_SAFETY}`,
@@ -143,7 +155,7 @@ function dayEvent(p: PlaceData): CalendarEvent {
     a.kind === 'total' ? `Totality: about ${zoned(a.second, a)} to ${zoned(a.third, a)}, about ${a.length}.` : `Most covered: ${a.maxClock} ${a.zoneName}, ${a.covered} of the Sun.`,
     a.kind === 'edge' ? 'This spot is too close to the edge of the path to promise totality.' : '',
     `Over: ${zoned(a.last, a)}.`,
-    p.inUK ? '' : `Before you travel, check the Foreign Office’s advice for ${p.country}: ${advice(p.country)!.url}`,
+    calendarAdvice(p.country),
     pageUrl(p),
   ];
   return {
@@ -167,16 +179,21 @@ const forecast = (who: string, url: string, name?: string): CalendarEvent => ({
 const DECIDE = 'Check travel advice and decide where to watch';
 
 function beforeEvents(p: PlaceData): CalendarEvent[] {
-  if (p.inUK) return [glasses(p.slug), forecast(p.slug, pinUrl(p), p.name)];
+  const later = [glasses(p.slug), forecast(p.slug, pinUrl(p), p.name)];
+  const first = { uid: `eclipse-2027-decide-${p.slug}@eclipse.hammantlabs.com`, start: DECIDE_BY };
+  if (p.inUK) return [{
+    ...first, summary: `Choose where to watch the eclipse in ${p.name}`,
+    description: `We suggest choosing a spot six months before the eclipse. Move this reminder if you like.\n${pageUrl(p)}`,
+  }, ...later];
   const a = p.answer;
   const fcdo = advice(p.country)!;
   const why = a.kind === 'total' ? `You looked at ${p.name}, which gets about ${a.length} of totality. ${lengthMargin(a)}`
     : `${p.name} is not promised totality.${p.nearest ? ` ${p.nearest.place.name}, ${Math.round(p.nearest.km / 10) * 10} km to the ${p.nearest.compass}, gets about ${p.nearest.length}.` : ''}`;
   return [{
-    uid: `eclipse-2027-decide-${p.slug}@eclipse.hammantlabs.com`, start: DECIDE_BY, summary: DECIDE,
+    ...first, summary: DECIDE,
     description: [`Read the Foreign Office’s advice for ${p.country} first: ${fcdo.url}`, why,
       'This day is our suggestion, six months before the eclipse of 2 August 2027. Nobody publishes a last day. Move it if you like.', 'Check every passport against the entry rules.', pageUrl(p)].filter(Boolean).join('\n'),
-  }, glasses(p.slug), forecast(p.slug, pinUrl(p), p.name)];
+  }, ...later];
 }
 
 /** Every calendar file of the site, by its path. */
@@ -256,7 +273,7 @@ export function clockNote(p: PlaceData): string {
 }
 
 /** What our own comparison with NASA supports. tests/accuracy.test.mjs holds the site to it. */
-export const MARGINS = 'Allow 15 seconds either way for every clock time, and 30 within 50 km of the edge of the path. A length of totality can be 10 seconds out, and about 35 seconds too long within 50 km of the southern edge.';
+export const MARGINS = 'For times shown with seconds, allow 15 seconds either way, and 30 within 50 km of the edge of the path. For peaks rounded to the nearest minute, allow 45 seconds either way, and 60 within 50 km of the edge. Other times without seconds are rounded down to the minute, so allow 75 seconds either way, and 90 within 50 km of the edge. A length of totality can be 10 seconds out, and about 35 seconds too long within 50 km of the southern edge.';
 
 export function method(): string {
   return `<p ${mark(sources.engine)}>Times are estimates, worked out for the town centre at sea level with ${cite(sources.engine)}, and tested against ${cite(sources.path)}. ${MARGINS}</p>`;
@@ -329,7 +346,7 @@ export function trustPages(s: Site, name: string, counts: boolean): TrustPage[] 
     description: `${name} answers one question about Monday 2 August 2027: what will the Sun do where you are? Who makes it and what it can’t tell you.`,
     body: `<h1>About ${name}</h1>
   <p>This site answers one question about one morning: what will the Sun do where you are on Monday 2 August 2027?</p>
-  <p>Type a town or a postcode and it works out when the eclipse starts, how much of the Sun is covered and whether it goes fully dark. Then it checks whether a hill or a building stands between you and the Sun, using height and map services on the internet. When one of them doesn’t answer, it says so.</p>
+  <p>Type a town or a postcode for local times and an estimate of how much of the Sun the Moon will cover. Move the pin to where you’ll stand or choose an exact address to check whether a hill or a building blocks your view. If a height or map service doesn’t answer, the planner says so.</p>
   <h2>Who makes it</h2>
   <p>Jon Hammant, who works alone as Hammant Labs. Hammant Labs is a trading name of ROLOZOLO LTD, a company registered in England and Wales, number 17027824.</p>
   <p>It costs nothing and needs no account. It sells nothing, carries no adverts and takes no commission from anybody it links to.</p>
@@ -366,7 +383,7 @@ export function trustPages(s: Site, name: string, counts: boolean): TrustPage[] 
     <li><strong>Any other search</strong>: the words you typed go to <a href="https://operations.osmfoundation.org/policies/nominatim/">OpenStreetMap’s address service</a>, Nominatim. Leave out names and your house number: a town, street or postcode is enough.</li>
     <li><strong>“Use my location”</strong> asks your browser first. We don’t store the answer.</li>
   </ul>
-  <p>Whichever way you chose the spot, a town from our list included, your browser then asks these services about it. We don’t see those requests.</p>
+  <p>Your browser asks for the map even for a town from our list. It only asks for heights and buildings when you choose a precise spot. The forecast is available in the last week. We don’t see those requests.</p>
   <div class="scroll"><table class="sources">
     <thead><tr><th>Who</th><th>What for</th><th>What they get</th></tr></thead>
     <tbody>
@@ -378,9 +395,10 @@ export function trustPages(s: Site, name: string, counts: boolean): TrustPage[] 
   </table></div>
   <p>Each of them also receives your internet address, as any web server does, and this site’s address without the spot. What they keep is up to them.</p>
   <h2>Links you copy</h2>
-  <p>The link and the address bar hold the exact spot you checked. If it is your home, anyone you send the link to can find it. The link also holds the height and distance of anything you said stands in front of you. It never holds a name or an address. That part of a link stays in your browser and is not sent to our host.</p>
+  <p>When you share a town from our list, the link opens its page. For a pin, the link and the shared text give the coordinates. If it is your home, anyone you send them to can find it. We leave out the words you typed.</p>
+  <p>The part of a pin link after the # holds the coordinates, the radius if known, and the height and distance of anything you said stands in front of you. Your browser never sends that part to our host.</p>
   <h2>Calendar files</h2>
-  <p>A calendar file is a plain file. Opening it tells us nothing, and it asks for no email address.</p>
+  <p>A calendar file from the planner includes the same link. Anyone you share the file with can find it. A calendar file is a plain file. Opening it tells us nothing, and it asks for no email address.</p>
   <h2>Questions</h2>
   <p>Write to <a href="mailto:${MAIL}">${MAIL}</a>. Hammant Labs is a trading name of ROLOZOLO LTD, registered in England and Wales, number 17027824.</p>`,
   }, {
@@ -412,7 +430,7 @@ export function trustPages(s: Site, name: string, counts: boolean): TrustPage[] 
   <h2>Your own spot</h2>
   <p>The planner follows the line from your spot to the Sun over the hills, with the curve of the Earth and the bending of light in the air. It adds mapped buildings within 1.5 km, and uses 8 m where a building has no height. Trees and fences are on no map: tell it what stands in front of you.</p>
   <h2>Travel</h2>
-  <p>We give the Foreign Office’s page for each country and the day we read it. We repeat one thing only: where it advises against going, at all or unless you must, to a town on our list or to a whole country. That line stands first and leaves with its reading, after 31 days. Any other spot abroad that you check gets a link to the page for its country, because we can’t tell which region’s advice holds there.</p>
+  <p>For each country on our list we give the Foreign Office’s page and the day we read it. We repeat one thing only: where it advises against going, at all or unless you must, to a town on our list or to a whole country. That line stands first and leaves with its reading, after 31 days. For other spots abroad, we link to the country’s page when we can identify it. Otherwise we link to the Foreign Office’s list of countries. Advice can differ between regions.</p>
   <h2>Animals</h2>
   <p ${mark(sources.animals)}>NASA says birds stop singing, crickets start chirping and bees return to their hives when it goes dark, and that the effects of an eclipse on animals are not fully understood. Any animal drawn on this site is a drawing. None was studied.</p>
   <p>Seen a mistake? <a href="report-a-mistake.html">Tell us</a>.</p>`,

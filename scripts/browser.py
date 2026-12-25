@@ -41,7 +41,8 @@ def open_page(browser, width, mode, output):
     def serve(route):
         url = urlparse(route.request.url)
         if url.hostname != 'planner.test':
-            requests.append((url.hostname, 0))
+            # WebKit also routes the map's blob: worker, which has no host.
+            requests.append((url.hostname or url.scheme, 0))
             cors = {'Access-Control-Allow-Origin': '*'}
             if url.scheme == 'blob':
                 route.continue_()
@@ -52,7 +53,13 @@ def open_page(browser, width, mode, output):
                 if 'Silent' in url.query:
                     held.append(route)  # Not answered: the page has to give up by itself.
                     return
-                route.fulfill(json=[{'display_name': 'Test Square, Test Town', 'lat': '25.7', 'lon': '32.65'}], headers=cors)
+                if 'Twin' in url.query:
+                    route.fulfill(json=[
+                        {'display_name': 'Twin Square, Sample City', 'lat': '25.7', 'lon': '32.65'},
+                        {'display_name': 'Twin Square, Test Town', 'lat': '35.7', 'lon': '-5.8'},
+                    ], headers=cors)
+                else:
+                    route.fulfill(json=[{'display_name': 'Test Square, Test Town', 'lat': '25.7', 'lon': '32.65'}], headers=cors)
             elif url.hostname == 'overpass-api.de':
                 route.fulfill(json={'elements': []}, headers=cors)
             else:
@@ -76,6 +83,34 @@ def open_page(browser, width, mode, output):
     page.goto(SITE)
 
     return lambda: check(page, browser, width, mode, output, requests, errors, held)
+
+
+def in_view(locator):
+    # Visibility alone would also pass for an answer far above the screen.
+    assert locator.evaluate("""el => {
+        const rect = el.getBoundingClientRect();
+        // Scrolling lands on whole pixels, while layout can use fractions.
+        return rect.height > 0 && Math.round(rect.top) >= 0 && Math.round(rect.bottom) <= innerHeight;
+    }"""), locator
+
+
+def check_choices(page):
+    first = page.locator('#search-choices button').first
+    first.wait_for()
+    in_view(page.locator('#finder-hint'))
+    in_view(page.locator('#search-choices'))
+    assert first.evaluate('el => document.activeElement === el')
+
+
+def check_timetable(page):
+    page.locator('[data-town="Tarifa"]').click()
+    page.locator('#report strong').first.wait_for()
+    page.wait_for_function("!document.querySelector('#report .spinner')")
+    in_view(page.locator('#report strong').first)
+    assert page.evaluate("document.activeElement.id === 'report-title'")
+
+    page.locator('[data-town="Granada"]').click()
+    check_choices(page)
 
 
 def check(page, browser, width, mode, output, requests, errors, held):
@@ -108,6 +143,7 @@ def check(page, browser, width, mode, output, requests, errors, held):
             assert clear == sorted(clear, reverse=True)
         page.select_option('#sort', 'route')
         assert page.locator('#route button').first.inner_text() == 'Cádiz'
+        check_timetable(page)
     assert_rule(page)
     search = page.locator('#place-search')
     report = page.locator('#report')
@@ -122,6 +158,19 @@ def check(page, browser, width, mode, output, requests, errors, held):
     assert 'Total for about 4 min 41 s from about 10:44:59' in report.inner_text()
     assert 'Times are estimates' in report.inner_text() and 'Never decide by a colander, a clock' in report.inner_text()
     page.wait_for_function(finished)
+    assert not any(name == 's3.amazonaws.com' or 'overpass' in name for name, _ in requests)
+    assert 'Clear at maximum' not in report.inner_text()
+    button = report.get_by_role('button', name='Check your exact spot')
+    button.wait_for()
+    page.screenshot(path=output / f'{width}-{mode}-town.png', full_page=True)
+    check_width()
+    button.click()
+    page.locator('#finder-hint', has_text='move the pin').wait_for()
+
+    # Move about 200 m north, even when the map service is offline.
+    page.evaluate("location.hash = 'lat=36.0161&lng=-5.6044'")
+    page.locator('#report .whereami', has_text='36.0161').wait_for()
+    page.wait_for_function(finished)
     assert any(name == 's3.amazonaws.com' for name, _ in requests)
     if width == 390:
         # No height tile arrived: that is not a "no".
@@ -135,9 +184,15 @@ def check(page, browser, width, mode, output, requests, errors, held):
     check_width()
 
     # An ambiguous name asks, and the old answer is gone while it does.
+    # Returning from the map scrolls the search box into view. Let that scroll
+    # finish before asking, so it is not mistaken for leaving a pending search.
+    search.scroll_into_view_if_needed()
+    page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+    ask('Twin Square')
+    check_choices(page)
     ask('Granada')
+    check_choices(page)
     choices = page.locator('#search-choices button')
-    choices.first.wait_for()
     assert 'Granada, Spain' in choices.all_inner_texts() and 'Granada, Nicaragua' in choices.all_inner_texts()
     assert not page.locator('.layout').is_visible() and '4 min 41 s' not in report.inner_text()
     assert 'lat=' not in page.url
@@ -205,7 +260,15 @@ def check(page, browser, width, mode, output, requests, errors, held):
         page.screenshot(path=output / f'{width}-{mode}-edge.png', full_page=True)
     page.goto(SITE + '2026/')
     assert 'This eclipse is over' in page.locator('body').inner_text()
-    assert '2 August 2027' not in page.locator('header').first.inner_text()
+    # The header may link to the 2027 planner, but must not call 2027 the day of this page.
+    header = page.locator('header').first
+    assert '12 August 2026' in header.inner_text()
+    days = header.evaluate("""el => {
+        const copy = el.cloneNode(true);
+        copy.querySelectorAll('a').forEach(link => link.remove());
+        return copy.textContent;
+    }""")
+    assert '2 August 2027' not in days, days
     page.screenshot(path=output / f'{width}-{mode}-2026.png')
     ask('London')
     choices.first.or_(page.locator('#report', has_text='91.')).first.wait_for()

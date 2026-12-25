@@ -75,7 +75,7 @@ export function track(event: Event, props: Props = {}): void {
       body,
       headers: { 'Content-Type': 'application/json' },
       keepalive: true,
-    });
+    }).catch(() => {});
   } catch {
     // Analytics must never break the page.
   }

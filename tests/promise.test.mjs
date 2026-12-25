@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as sky from '../src/eclipse.ts';
-import { openPage } from './page.mjs';
+import { openPage, services } from './page.mjs';
 import { visible } from './read.mjs';
 
 const page = await openPage();
@@ -55,7 +55,7 @@ for (const [name, lat, lng] of edges) {
     const texts = page.texts();
     const discs = page.discs();
     assert.ok(verdicts.size >= 2, [...verdicts].join());
-    for (const said of [/covered$/, /Happening now/, /It’s over/, /Will I see the eclipse/, /Video saved/, /\.webm$/]) {
+    for (const said of [/covered$/, /Happening now/, /It’s over/, /Solar eclipse on Monday 2 August 2027/, /Video saved/, /\.webm$/]) {
       assert.ok(texts.some(text => said.test(text)), String(said));
     }
     assert.ok(texts.some(text => text.includes('>99.9%')), 'the deepest moment was reached');
@@ -96,4 +96,203 @@ test('every frame that leaves the sums is capped, in one place', () => {
     const source = readFileSync(`src/${file}.ts`, 'utf8');
     assert.doesNotMatch(source, /[oO]bscuration[^\n]*(toFixed|\* 100)|Math\.round\([^\n]*[oO]bscuration/, file);
   }
+});
+
+test('the skyline stays in the report while the link shares the eclipse', async t => {
+  const shared = t.mock.method(navigator, 'share', async () => {});
+  const words = 'Nothing in the way: no hill or building hides the Sun at maximum. Clouds are another matter.';
+  await page.go(36.0143, -5.6044);
+  t.mock.getter(location, 'href', () => 'https://planner.test/?example=private' + location.hash);
+  await page.share();
+
+  assert.ok(visible(page.report()).includes(words));
+  assert.match(shared.mock.calls[0].arguments[0].text, /Total in Tarifa, Spain for about/);
+  assert.doesNotMatch(shared.mock.calls[0].arguments[0].text, /Nothing in the way/);
+  assert.equal(shared.mock.calls[0].arguments[0].url, 'https://planner.test/' + page.address());
+
+  await page.obstruct(30, 3);
+  await page.share();
+  assert.doesNotMatch(shared.mock.calls[1].arguments[0].text ?? '', /Nothing in the way/);
+});
+
+const colander = readFileSync('dist/index.html', 'utf8').includes('<title>Bring a Colander');
+test('the first answer offers its own local calendar and link, even away from a town', { skip: !colander }, async t => {
+  const buttons = { append: t.mock.fn() };
+  const face = document.querySelector('#face-answer');
+  face.querySelector = selector => selector === '.answer-actions' ? buttons : null;
+  t.after(() => { delete face.querySelector; });
+  const downloads = t.mock.method(URL, 'createObjectURL', () => 'blob:test');
+  for (const [lat, lng, zone] of [[36.0143, -5.6044, 'CEST'], [25.6872, 32.6396, 'EEST'], [51.5, -0.12, 'BST']]) {
+    await page.go(lat, lng);
+    const answer = page.answer();
+    assert.match(answer, /class="answer-actions"/);
+    assert.deepEqual(buttons.append.mock.calls.at(-1).arguments, [document.querySelector('#share'), document.querySelector('#share-privacy')]);
+    assert.match(answer, /data-calendar/);
+    await page.press('#face-answer', { calendar: '' });
+    const blob = downloads.mock.calls.at(-1).arguments[0];
+    assert.match(blob.type, /^text\/calendar/);
+    const file = (await blob.text()).replace(/\r\n /g, '');
+    const c = sky.circumstances(sky.observerAt(lat, lng, 0));
+    const stamp = date => date.toISOString().replace(/[-:]|\.\d{3}/g, '');
+    assert.ok(file.includes('DTSTART:' + stamp(c.partialBegin.time)));
+    assert.ok(file.includes('DTEND:' + stamp(c.partialEnd.time)));
+    assert.match(file, /DTSTART:20270802T/);
+    const time = visible(answer).match(new RegExp('([0-9:]+) ' + zone))[0];
+    assert.ok(file.includes(time), time);
+    assert.ok(file.includes('Eclipse glasses stay on'));
+  }
+  page.open('#lat=-40&lng=170');
+  assert.match(page.answer(), /No eclipse/);
+  assert.doesNotMatch(page.answer(), /data-calendar/);
+});
+
+test('calendar entries with the same town UID keep the same travel advice', { skip: !colander }, async t => {
+  const downloads = t.mock.method(URL, 'createObjectURL', () => 'blob:test');
+  const unfold = file => file.replace(/\r\n /g, '');
+  const travel = file => file.split('\\n').find(line => line.startsWith('Before you travel'));
+
+  for (const town of ['Tarifa', 'Luxor', 'London']) {
+    const saved = unfold(readFileSync('dist/calendar/' + town.toLowerCase() + '.ics', 'utf8'));
+    await page.search(town);
+    await page.until(() => /Check your exact spot/.test(page.report()), 'the report');
+    await page.press('#face-answer', { calendar: '' });
+    const live = unfold(await downloads.mock.calls.at(-1).arguments[0].text());
+
+    assert.ok(live.includes(saved.match(/^UID:.+$/m)[0]), town);
+    assert.equal(Boolean(travel(saved)), town !== 'London', town);
+    assert.equal(travel(live), travel(saved), town);
+  }
+});
+
+test('a pin without a country page links to the list named in the explanation', { skip: !colander }, async () => {
+  await page.go(48.85, 2.35);
+  assert.match(page.answer(), /href="https:\/\/www.gov.uk\/foreign-travel-advice">Foreign Office travel advice</);
+  assert.match(visible(readFileSync('dist/how-we-check.html', 'utf8')), /list of countries/);
+});
+
+const firstAnswer = () => visible(page.answer().match(/data-answer>([\s\S]*?)<\/p>/)[1]);
+const savedDay = async downloads => {
+  await page.press('#face-answer', { calendar: '' });
+  return (await downloads.mock.calls.at(-1).arguments[0].text()).replace(/\r\n /g, '').replaceAll('\\,', ',');
+};
+
+for (const town of ['Luxor', 'Tarifa', 'London']) {
+  test('sharing the first answer for ' + town, { skip: !colander }, async t => {
+    const shared = t.mock.method(navigator, 'share', async () => {});
+    const downloads = t.mock.method(URL, 'createObjectURL', () => 'blob:test');
+    await page.search(town);
+    const answer = firstAnswer();
+    const url = 'https://planner.test/places/' + town.toLowerCase() + '.html';
+
+    await page.share();
+    const data = shared.mock.calls[0].arguments[0];
+    const file = await savedDay(downloads);
+
+    assert.ok(data.text.includes(answer), data.text);
+    assert.match(data.text, /2 August 2027/);
+    assert.match(data.title, new RegExp(town));
+    assert.equal(document.querySelector('#share').textContent, 'Share');
+    assert.equal(data.url, url);
+    assert.ok(file.includes('SUMMARY:' + answer));
+    assert.ok(file.includes('URL:' + url));
+  });
+}
+
+test('copying a town link without a share menu', { skip: !colander }, async t => {
+  const writeText = t.mock.fn();
+  const phone = navigator;
+  globalThis.navigator = { clipboard: { writeText } };
+  t.after(() => { globalThis.navigator = phone; });
+  await page.search('Luxor');
+
+  assert.equal(document.querySelector('#share').textContent, 'Copy link');
+  await page.share();
+  assert.equal(writeText.mock.calls[0].arguments[0], 'https://planner.test/places/luxor.html');
+});
+
+test('a searched address stays out of the shared answer and calendar', { skip: !colander }, async t => {
+  const shared = t.mock.method(navigator, 'share', async () => {});
+  const downloads = t.mock.method(URL, 'createObjectURL', () => 'blob:test');
+  t.mock.method(services, 'nominatim.openstreetmap.org', () => Response.json([
+    { lat: '25.7', lon: '32.65', display_name: 'Example Cottage, Sample Town', type: 'house' },
+  ]));
+  await page.search('Example Cottage');
+  await page.until(() => /Example Cottage/.test(page.answer()), 'the address');
+
+  await page.share();
+  const { title, text, url } = shared.mock.calls[0].arguments[0];
+  const file = await savedDay(downloads);
+
+  assert.match(text, /Total at this spot \(25.7000, 32.6500\) for about/);
+  assert.equal(url, 'https://planner.test/' + page.address());
+  assert.doesNotMatch(title + text + url + file, /Example Cottage|Sample Town/);
+});
+
+test('sharing an edge pin then a pin outside the eclipse', { skip: !colander }, async t => {
+  const shared = t.mock.method(navigator, 'share', async () => {});
+  const downloads = t.mock.method(URL, 'createObjectURL', () => 'blob:test');
+  await page.go(34.373, 3.812);
+  await page.share();
+  const edge = shared.mock.calls[0].arguments[0];
+  assert.ok(edge.text.includes(firstAnswer()));
+  assert.match(edge.text, /may miss totality/);
+  assert.equal(edge.url, 'https://planner.test/' + page.address());
+  assert.ok((await savedDay(downloads)).includes('SUMMARY:' + firstAnswer()));
+
+  page.open('#lat=-12.0464&lng=-77.0428');
+  await page.share();
+  const outside = shared.mock.calls[1].arguments[0];
+  assert.match(outside.text, /No eclipse.*-12.0464, -77.0428.*2 August 2027/);
+  assert.equal(outside.url, 'https://planner.test/' + page.address());
+  assert.doesNotMatch(page.answer(), /data-calendar/);
+});
+
+test('sharing a rough fix at town coordinates keeps the range and radius', { skip: !colander }, async t => {
+  const shared = t.mock.method(navigator, 'share', async () => {});
+  const downloads = t.mock.method(URL, 'createObjectURL', () => 'blob:test');
+  page.open('#lat=25.6872&lng=32.6396&area=1&accuracy=12000');
+  const answer = firstAnswer();
+  assert.match(answer, /between .* and .*depending on where you stand/);
+  const figure = page.answer().match(/class="figure">([\s\S]*?)<\/div>/)[1];
+  assert.match(visible(figure), /between .* and .*depending on where you stand/);
+
+  await page.share();
+  const data = shared.mock.calls[0].arguments[0];
+  const file = await savedDay(downloads);
+
+  assert.ok(data.text.includes(answer));
+  assert.match(data.url, /accuracy=12000/);
+  assert.ok(file.includes('SUMMARY:' + answer));
+  assert.doesNotMatch(data.text + file + visible(figure), /6 min 25 s|6:25|6 minutes 25 seconds/);
+});
+
+test('a pin in Yemen keeps its travel advice in the calendar', { skip: !colander }, async t => {
+  const downloads = t.mock.method(URL, 'createObjectURL', () => 'blob:test');
+  page.open('#lat=15.36&lng=44.2');
+  await page.until(() => /data-calendar/.test(page.answer()), 'the day button');
+
+  const file = await savedDay(downloads);
+  assert.match(file, /Foreign Office’s advice for Yemen: https:\/\/www.gov.uk\/foreign-travel-advice\/yemen/);
+});
+
+test('the first answer repeats each town’s own cloud record and source', { skip: !colander }, async t => {
+  const { site } = await import('../site/model.ts');
+  const front = readFileSync('dist/index.html', 'utf8');
+  const records = new Map([...front.matchAll(/<div id="(sky-[\w-]+)" hidden>(.*?)<\/div>/g)]
+    .map(([, id, innerHTML]) => [id, { innerHTML }]));
+  t.mock.method(document, 'getElementById', id => records.get(id) ?? null);
+  for (const p of site().all) {
+    const own = readFileSync('dist/' + p.path, 'utf8');
+    const record = own.match(/<p [^>]*>On 2 August the sky over .*?<\/p>/)?.[0];
+    page.open('#lat=' + p.lat + '&lng=' + p.lng);
+    assert.equal(Boolean(record), Boolean(p.clear), p.name);
+    if (record) {
+      assert.ok(page.answer().includes(record), p.name);
+      assert.match(page.answer(), /href="#path">Compare towns/);
+    }
+  }
+
+  records.clear();
+  await page.town('Luxor');
+  assert.doesNotMatch(page.answer(), /sky over|cloud record/);
 });

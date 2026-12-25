@@ -6,7 +6,7 @@
 import { pathMap } from '../../../src/pathmap.ts';
 import {
   adviceLink, calendarHrefs, nearestLine, clockNote, contactRows, credits, method, rootOf, safety, safetyShort, sentence, skyRecord, spot, standing,
-  travel, trustLinks, when, DECIDE_BY, MARGINS, type Page, type TrustPage,
+  travel, trustLinks, when, DECIDE_BY, FORECAST_FROM, GLASSES_BY, MARGINS, type Page, type TrustPage,
 } from '../../blocks.ts';
 import { eyeRule } from '../../eyes.ts';
 import { cite, day, mark, sources, travelWarning, WARNINGS } from '../../facts.ts';
@@ -60,7 +60,11 @@ function front(ctx: Ctx): string {
         <div class="ask-words">
           <h1>${face.promise}</h1>
           <p class="lede">On Monday 2 August 2027 the Moon covers the Sun over southern Spain, Morocco and Egypt. Type the town you’re staying in, or your own.</p>
-          ${spot({ placeholder: 'Town, resort or postcode', label: 'Town, resort or postcode', button: 'Check' })}
+          ${spot({
+            label: 'Town, resort or postcode', answerFirst: true,
+            example: `<button type="button" class="ghost" data-town="Luxor">Try Luxor</button>
+            <p>Outside the path of totality, a kitchen colander in the sunshine throws hundreds of little suns with a bite out of them.</p>`,
+          })}
         </div>
         <figure class="hero" id="hero-shadow">
           ${shadow(example.answer, early, `The shadow of a colander on sunlit ground. Every hole throws a small crescent of light: the Sun in Tarifa at ${early.clock}, with the Moon part of the way across it.`)}
@@ -68,6 +72,8 @@ function front(ctx: Ctx): string {
         </figure>
         <div class="object">${colander()}</div>
       </section>
+
+      ${s.all.filter(p => p.clear).map(p => `<div id="sky-${p.slug}" hidden>${skyRecord(p)}</div>`).join('\n      ')}
 
       <section id="path" class="kinds">
         ${eyeRule(true)}
@@ -120,6 +126,7 @@ function front(ctx: Ctx): string {
 
 function place(p: PlaceData, ctx: Ctx): string {
   const a = p.answer;
+  const date = (iso: string) => day(iso).replace(' 2027', '');
   const cal = calendarHrefs(p, '../');
   const link = (n: string) => `<a href="${ctx.site.all.find(x => x.name === n)!.slug}.html">${n}</a>`;
   const list = p.inUK ? ctx.site.uk : ctx.site.route;
@@ -131,7 +138,7 @@ function place(p: PlaceData, ctx: Ctx): string {
       <div class="place-top" ${mark(sources.engine)}>
         <p class="where">${p.inUK ? 'United Kingdom' : p.country}</p>
         <h1>${heading(a)}</h1>
-        ${answerBlock(a, sentence.plain(a), '../', '', nearestLine(p, link))}
+        ${answerBlock(a, sentence.plain(a), '../', { next: nearestLine(p, link) })}
         <figure class="hero">
           ${shadow(a)}
           <figcaption>${a.kind === 'total'
@@ -145,8 +152,8 @@ function place(p: PlaceData, ctx: Ctx): string {
 
       <section class="remind">
         <h2>Don’t rely on remembering</h2>
-        <p><a class="button" href="${cal.day}">Put the day in your calendar</a> <a class="button second" href="${cal.before}">${cal.beforeLabel}</a></p>
-        <p class="small">Two plain calendar files, with the times for ${p.name} inside. No account and no email address.${p.inUK ? '' : ` ${day(DECIDE_BY)} is our suggestion, six months before: nobody publishes a last day.`}</p>
+        <p><a class="button" href="${cal.day}">Save the eclipse day</a> <a class="button second" href="${cal.before}">Save three planning dates</a></p>
+        <p class="small">We suggest ${date(DECIDE_BY)} to ${p.inUK ? '' : 'check travel advice and '}choose a spot, ${date(GLASSES_BY)} to buy eclipse glasses and ${date(FORECAST_FROM)} to check the forecast.</p>
       </section>
 
       <section>

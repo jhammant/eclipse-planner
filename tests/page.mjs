@@ -48,8 +48,11 @@ function element(name) {
       if (key === 'fire') return (type, event = {}) => Promise.all((listeners[type] ?? []).map(f => f({ preventDefault() {}, ...event })));
       if (key === 'addEventListener') return (type, f) => (listeners[type] ??= []).push(f);
       if (key === 'querySelectorAll') return () => [];
+      if (key === 'getBoundingClientRect') return () => ({ top: 0, bottom: 0 });
       if (key === 'getContext') return () => context;
-      if (key === 'captureStream') return () => ({});
+      if (key === 'captureStream') return () => ({ getTracks: () => [] });
+      if (key === 'focus') return () => { document.activeElement = $(name); };
+      if (key === 'requestSubmit') return () => $(name).fire('submit');
       if (key === 'clientWidth') return 390;
       if (key === 'clientHeight') return 300;
       return key === 'then' ? undefined : () => {};
@@ -82,6 +85,7 @@ function paint(at = performance.now()) {
 export async function openPage() {
   mock.timers.enable({ apis: ['Date'], now: new Date('2027-08-01T12:00Z') });
   $('#zoom').value = '36';
+  const town = element('button');
   const location = { hash: '', search: '', hostname: 'planner.test', pathname: '/', get href() { return 'https://planner.test/' + this.hash; } };
   const globals = {
     location,
@@ -95,7 +99,7 @@ export async function openPage() {
     document: {
       documentElement: { hasAttribute: () => false },
       querySelector: selector => (selector === '#sort' ? null : $(selector)),
-      querySelectorAll: () => [],
+      querySelectorAll: selector => selector === '[data-town]' ? [town] : [],
       getElementById: () => null,
       getElementsByTagName: () => [],
       createElement: element,
@@ -141,11 +145,17 @@ export async function openPage() {
     paint();
   };
   const page = {
+    paint,
+    scroll(distance) {
+      window.scrollY += distance;
+      for (const f of windowEvents.scroll ?? []) f();
+    },
+    town: name => { town.dataset.town = name; return town.fire('click'); },
     report: () => $('#report').innerHTML,
     label: () => $('#time-label').value,
     slide,
     async go(lat, lng) {
-      location.hash = `#lat=${lat}&lng=${lng}`;
+      location.hash = `#lat=${lat}&lng=${lng}&exact=1`;
       for (const f of windowEvents.hashchange) f();
       for (let i = 0; !/No buildings mapped/.test(page.report()); i++) {
         if (i > 5000) throw new Error('No answer for ' + location.hash + ': ' + page.report());

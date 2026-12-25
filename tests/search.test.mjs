@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { asked, clock, locations, openPage, services, silence } from './page.mjs';
 import { ADVICE_READ } from '../site/facts.ts';
+import { site } from '../site/model.ts';
 import { countryAt } from '../src/zones.ts';
 import { findPlace, places } from '../src/places.ts';
 import { visible } from './read.mjs';
@@ -13,7 +14,7 @@ const page = await openPage();
 // The working draft has no answer of its own beside the planner's.
 const plain = /Will I see the eclipse\?<\/h1>/.test(readFileSync('dist/index.html', 'utf8'));
 const hits = (...rows) => () => new Response(JSON.stringify(rows.map(([lat, lon, display_name, importance = 0.5]) => ({ lat: String(lat), lon: String(lon), display_name, importance }))));
-const done = () => page.until(() => /No buildings mapped/.test(page.report()), 'a finished report');
+const done = () => page.until(() => /No buildings mapped|Check your exact spot|couldn’t check the hills or buildings/.test(page.report()), 'a finished report');
 /** All the page says about a place, in the face's words and the planner's. */
 const said = () => visible(page.answer() + page.report());
 
@@ -195,7 +196,11 @@ test('two places in two countries are never one, however close and in whichever 
 });
 
 test('in one country only real doubles are one place, and every choice has a name of its own', async () => {
-  services['nominatim.openstreetmap.org'] = hits([36.0151, -5.6051, 'Hotel Sol, Calle Luz, Tarifa, España'], [36.0153, -5.6053, 'Hotel Sol, Tarifa, España']);
+  const hotel = { lat: '36.0151', lon: '-5.6051', osm_type: 'way', osm_id: 42 };
+  services['nominatim.openstreetmap.org'] = () => Response.json([
+    { ...hotel, display_name: 'Hotel Sol, Calle Luz, Tarifa, España' },
+    { ...hotel, display_name: 'Hotel Sol, Tarifa, España' },
+  ]);
   await page.search('Hotel Sol');
   await done();
   assert.match(said(), /Hotel Sol, /);
@@ -209,7 +214,7 @@ test('in one country only real doubles are one place, and every choice has a nam
 });
 
 test('the country the service names counts, whatever language its label is in', async () => {
-  const row = (lat, lon, display_name, country_code) => ({ lat, lon, display_name, importance: 0.5, address: { country_code } });
+  const row = (lat, lon, display_name, country_code) => ({ lat, lon, display_name, importance: 0.5, place_id: 7, address: { country_code } });
   services['nominatim.openstreetmap.org'] = () => new Response(JSON.stringify([row('36.0143', '-5.6044', 'Bar, España', 'es'), row('36.0144', '-5.6044', 'Bar, Spain', 'es')]));
   await page.search('Bar');
   await done();
@@ -369,7 +374,7 @@ test('a forecast that fails is said to have failed, and the hills are still chec
   for (const broken of [silence, () => new Response('', { status: 500 })]) {
     services['api.open-meteo.com'] = broken;
     clock.haste = 100;
-    await page.search('Tarifa');
+    page.open('#lat=36.015&lng=-5.6044');
     await page.until(() => /forecast service didn’t answer/.test(page.report()) && /No buildings mapped/.test(page.report()), 'both');
     assert.match(page.report(), /Clear at maximum/);
   }
@@ -401,13 +406,12 @@ test('a building service that reports an error or sends no list has failed, and 
 });
 
 test('what stands in front of you at one place does not follow you to the next', async () => {
-  await tarifa();
+  await page.go(36.015, -5.6044);
   await page.obstruct(30, 3);
   assert.match(page.report(), /not from here/);
   assert.match(page.address(), /nh=30&nd=3/);
 
-  await page.search('Málaga');
-  await done();
+  await page.go(36.722, -4.4214);
   assert.match(page.report(), /Clear at maximum/);
   assert.doesNotMatch(page.address(), /nh=/);
 
@@ -415,12 +419,23 @@ test('what stands in front of you at one place does not follow you to the next',
   page.open('#lat=36.0143&lng=-5.6044&nh=30&nd=3');
   await done();
   assert.match(page.report(), /not from here/);
-  page.open('#lat=36.0143&lng=-5.6044');
+  page.open('#lat=36.0143&lng=-5.6044&exact=1');
   await done();
   assert.match(page.report(), /Clear at maximum/);
   page.open('#lat=36.0143&lng=-5.6044&nh=99&nd=0.1');
   await done();
   assert.match(page.address(), /nh=30&nd=3$/);
+});
+
+test('the rounded peak and the maximum with seconds have different allowances', async () => {
+  await page.search('London');
+  await done();
+
+  const report = visible(page.report());
+  assert.match(report, /at about 10:00 BST/);
+  assert.match(report, /Maximum 10:00:02/);
+  assert.match(report, /times shown with seconds, allow 15 seconds either way/);
+  assert.match(report, /A peak shown without seconds is rounded to the nearest minute, so allow 45 seconds either way/);
 });
 
 test('beside the southern edge the length has its own margin, in the face and in the report', async () => {
@@ -432,7 +447,7 @@ test('beside the southern edge the length has its own margin, in the face and in
   }
   await page.search('Constantine');
   await done();
-  assert.match(visible(page.report()), /allow 30 seconds either way\./);
+  assert.match(visible(page.report()), /nearest minute.*allow 60 seconds either way\./);
   assert.doesNotMatch(said(), /How long totality lasts|Totality here/);
 });
 
@@ -454,4 +469,138 @@ test('the rule about eyes stands beside a total answer, and the stricter one bes
   assert.match(said(), /even if cloud hides the Sun/);
   if (!plain) // These tests run on 1 August 2027, when the reading of December is far too old to repeat.
     assert.match(visible(page.answer()), /^There was a Foreign Office warning here when we last looked\. Read its page for Libya/);
+});
+
+test('all listed towns use their page times without asking for heights or buildings', async () => {
+  for (const { name, answer } of site().all) {
+    await page.town(name);
+    if (!page.report()) await page.choose(0);
+    await done();
+    assert.match(page.report(), /Check your exact spot/, name);
+    for (const contact of [answer.first, answer.second, answer.third, answer.last]) {
+      if (contact) assert.ok(page.report().includes(contact.clock), name + ' ' + contact.clock);
+    }
+  }
+  assert.ok(!asked.some(url => /terrarium|overpass/.test(url)));
+});
+
+test('a listed town keeps its times and waits for an exact spot, including on reopening', async () => {
+  await page.search('Luxor');
+  await done();
+  await page.press('#report', { exact: '' });
+  assert.match(page.hint(), /move the pin/i);
+  for (const open of [page.address(), '#lat=25.6872&lng=32.6396']) {
+    page.open(open);
+    await done();
+    assert.match(said(), /Total for about 6 min 25 s from about 13:01:55 EEST/);
+    assert.match(page.report(), /Check your exact spot/);
+    assert.doesNotMatch(said(), /Clear at maximum|No buildings mapped/);
+    await page.findBest();
+    assert.match(page.hint(), /move the pin/i);
+  }
+  assert.ok(!asked.some(url => /terrarium|overpass/.test(url)));
+
+  await page.go(25.689, 32.6396);
+  assert.match(page.report(), /Clear at maximum/);
+});
+
+const area = { lat: '27.2', lon: '32.65', display_name: 'Sample Bay', type: 'town',
+  boundingbox: ['27.19', '27.33', '32.64', '32.66'] };
+
+test('a search area reaching across the path keeps its farthest corner in the link', async () => {
+  services['nominatim.openstreetmap.org'] = () => Response.json([area]);
+  await page.search('Sample Bay');
+  await done();
+  assert.match(page.address(), /accuracy=14490\b/);
+  for (const reopen of [false, true]) {
+    if (reopen) {
+      page.open(page.address());
+      await done();
+    }
+    assert.match(said(), /too close to the edge/);
+    assert.doesNotMatch(said(), /Clear at maximum|Total for|2 min 13 s/);
+  }
+  assert.ok(!asked.some(url => /terrarium|overpass/.test(url)));
+});
+
+test('an area chosen from a list gives a range inside the path, a hotel gives a spot', async () => {
+  const inland = { ...area, lat: '25.7', type: 'administrative', addresstype: 'village',
+    boundingbox: ['25.69', '25.83', '32.64', '32.66'] };
+  const hotel = { ...inland, display_name: 'Sample Bay Hotel', type: 'hotel', addresstype: 'tourism' };
+  services['nominatim.openstreetmap.org'] = () => Response.json([inland, hotel]);
+
+  await page.search('Sample Bay');
+  assert.equal(page.choices().length, 2);
+  await page.choose(0);
+  await done();
+  assert.match(said(), /between .*depending on where you stand/);
+  assert.doesNotMatch(said(), /Clear at maximum/);
+
+  await page.search('Sample Bay');
+  await page.choose(1);
+  await done();
+  assert.match(said(), /Clear at maximum/);
+  assert.doesNotMatch(page.address(), /accuracy/);
+});
+
+test('two hotels 330 m apart need a choice unless their full address agrees', async () => {
+  const first = { lat: '25.71', lon: '32.65', type: 'hotel', display_name: 'Sample Inn, Test Town',
+    address: { country_code: 'eg', town: 'Test Town', road: 'Example Road', house_number: '3' } };
+  const second = { ...first, lat: '25.713', display_name: 'Sample Lodge, Test Town',
+    address: { ...first.address, house_number: '5' } };
+  services['nominatim.openstreetmap.org'] = () => Response.json([first, second]);
+  await page.search('Sample');
+  assert.equal(page.choices().length, 2);
+  nothingShown();
+
+  services['nominatim.openstreetmap.org'] = () => Response.json([first, { ...second, type: 'building', address: first.address }]);
+  await page.search('Sample');
+  await done();
+  assert.deepEqual(page.choices(), []);
+  assert.match(said(), /Sample Inn/);
+});
+
+test('small postcodes and islands without usable bounds still need a pin', async () => {
+  for (const [type, boundingbox] of [
+    ['postcode', ['27.1999', '27.2001', '32.6499', '32.6501']],
+    ['island', ['27', 'bad', '32', '33']],
+  ]) {
+    services['nominatim.openstreetmap.org'] = () => Response.json([{ ...area, type, boundingbox }]);
+    await page.search('Sample Bay');
+    await done();
+    if (type === 'postcode') assert.match(page.address(), /accuracy=15\b/);
+    page.open(page.address());
+    await done();
+    assert.doesNotMatch(page.report(), /Clear at maximum|No buildings mapped/);
+  }
+  assert.ok(!asked.some(url => /terrarium|overpass/.test(url)));
+});
+
+test('a wide search result carries its extent whatever the map calls it', async () => {
+  const reserve = { lat: '36.69455', lon: '-5.00939', display_name: 'Sample Ridge',
+    boundingbox: ['36.5987', '36.7905', '-5.15', '-4.9'] };
+  for (const type of ['nature_reserve', 'national_park', 'beach', 'mountain_range', undefined]) {
+    services['nominatim.openstreetmap.org'] = () => Response.json([{ ...reserve, type }]);
+    await page.search('Sample Ridge');
+    await done();
+
+    assert.match(page.address(), /accuracy=\d{5}\b/);
+    assert.match(said(), /too close to the edge/);
+    assert.doesNotMatch(said(), /Clear at maximum|Total for/);
+  }
+  assert.ok(!asked.some(url => /terrarium|overpass/.test(url)));
+
+  for (const spot of [{ class: 'building', type: 'yes' }, { addresstype: 'house' }, { type: 'hotel' }]) {
+    services['nominatim.openstreetmap.org'] = () => Response.json([{ ...reserve, ...spot }]);
+    await page.search('Sample Ridge');
+    await done();
+
+    assert.doesNotMatch(page.address(), /accuracy|area=/);
+    assert.match(said(), /Clear at maximum/);
+  }
+});
+
+test('the About page explains when the view is checked', () => {
+  const about = visible(readFileSync('dist/about.html', 'utf8'));
+  assert.ok(/town or a postcode.*[Mm]ove the pin.*hill.*building/.test(about));
 });

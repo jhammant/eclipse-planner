@@ -1,5 +1,9 @@
 /** Calendar files: a reminder that needs no account, no email address and nothing from us afterwards. */
 
+import { estimate, plainAnswer, type Answer } from './answer.ts';
+import { eyeWords, NASA_SAFETY } from './eyes.ts';
+import { advice } from './facts.ts';
+
 export interface CalendarEvent {
   /** Stable for ever, so opening the file twice doesn't make two entries. */
   uid: string;
@@ -17,13 +21,15 @@ export interface CalendarEvent {
 const stamp = (d: Date) => d.toISOString().replace(/[-:]|\.\d{3}/g, '');
 const text = (s: string) => s.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1');
 
+const utf8 = new TextEncoder();
+
 /** Lines may be 75 bytes long. Longer ones go on, one space in. */
 function fold(line: string): string {
   const out: string[] = [];
   let part = '';
   let size = 0;
   for (const ch of line) {
-    const bytes = Buffer.byteLength(ch);
+    const bytes = utf8.encode(ch).length;
     if (size + bytes > (out.length ? 74 : 75)) {
       out.push(part);
       part = '';
@@ -63,4 +69,29 @@ export function calendar(events: CalendarEvent[], made: string): string {
   }
   lines.push('END:VCALENDAR');
   return lines.map(fold).join('\r\n') + '\r\n';
+}
+
+/** Both downloads for a town have the same event UID, so either may replace the other. */
+export function calendarAdvice(country: string | undefined): string {
+  const page = country && advice(country);
+  return page ? `Before you travel, check the Foreign Office’s advice for ${country}: ${page.url}` : '';
+}
+
+/** Keep the instants in UTC for the calendar and the local clocks alongside them for the traveller. */
+export function spotCalendar(a: Answer, pin: string, url: string, country: string | undefined): string {
+  const lines = [
+    eyeWords(a.dark),
+    `Glasses marked ISO 12312-2. NASA on watching safely: ${NASA_SAFETY}`,
+    estimate(a),
+    `Local time (${a.zoneName}): ${a.first!.clock} to ${a.last!.clock}.`,
+    `Most covered at about ${a.maxClock} ${a.zoneName}.`,
+    a.second && a.third && !a.totalRange ? `Totality: about ${a.second.clock} to ${a.third.clock} ${a.zoneName}.` : '',
+    calendarAdvice(country),
+    url,
+  ];
+  return calendar([{
+    uid: `eclipse-2027-${pin}@eclipse.hammantlabs.com`,
+    summary: plainAnswer(a), description: lines.filter(Boolean).join('\n'),
+    start: a.first!.utc, end: a.last!.utc, location: a.name, url, alarms: [24 * 60, 60],
+  }], new Date().toISOString().slice(0, 10));
 }

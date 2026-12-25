@@ -5,6 +5,7 @@
  */
 
 import * as Astronomy from 'astronomy-engine';
+import { destination } from './horizon.ts';
 import limits from './limits.json' with { type: 'json' };
 
 /** [lat, lng] where the northern and southern limits of totality are at one moment. */
@@ -87,6 +88,8 @@ export interface Circumstances {
   totalBegin: Frame | null;
   totalEnd: Frame | null;
   totalSeconds: number;
+  /** Estimated bounds in seconds across an area, including the stated allowances. */
+  totalRange: { shortest: number; longest: number; tooLong: number; tooShort: number } | null;
   peak: Frame;
   partialEnd: Frame | null;
 }
@@ -143,7 +146,7 @@ function frameAt(time: Date, observer: Astronomy.Observer): Frame {
 }
 
 /** Contact times and peak obscuration for a location. */
-export function circumstances(observer: Astronomy.Observer, event = current): Circumstances | null {
+export function circumstances(observer: Astronomy.Observer, event = current, accuracyM = 0, area = false): Circumstances | null {
   const ev = Astronomy.SearchLocalSolarEclipse(new Date(event.date), observer);
   // The search returns the next *local* eclipse, possibly years later.
   if (Math.abs(+ev.peak.time.date - +event.greatest) > 12 * 3600_000) return null;
@@ -155,7 +158,10 @@ export function circumstances(observer: Astronomy.Observer, event = current): Ci
   if (!partialBegin || !partialEnd) return null;
 
   let peak = deepest;
-  if (!isUp(deepest)) {
+  // Use the very same sunrise or sunset as the timeline, down to the last frame.
+  if (deepest.time < partialBegin.time) peak = partialBegin;
+  else if (deepest.time > partialEnd.time) peak = partialEnd;
+  else if (!isUp(deepest)) {
     const before = firstUp(deepest, first, observer);
     const after = firstUp(deepest, last, observer);
     peak = !after || (before && before.obscuration > after.obscuration) ? before! : after;
@@ -166,9 +172,26 @@ export function circumstances(observer: Astronomy.Observer, event = current): Ci
   const totalBegin = begin && end ? firstUp(begin, end, observer) : null;
   const totalEnd = begin && end ? firstUp(end, begin, observer) : null;
   const totalSeconds = totalBegin && totalEnd ? (+totalEnd.time - +totalBegin.time) / 1000 : 0;
-  const edge = onEdge(event, observer, totalSeconds);
   const inside = event.limits ? kmToLimits(event.limits, observer.latitude, observer.longitude) : null;
   const nearest = inside && Math.min(inside.north, inside.south);
+
+  const tooLong = !totalSeconds ? 0 : inside === null || inside.south < NEAR_EDGE_KM ? 35 : 10;
+  const margin = nearest === null ? (totalSeconds > 0 ? 30 : 15) : Math.abs(nearest) < NEAR_EDGE_KM ? 30 : 15;
+  const radius = area || accuracyM > MAX_SKYLINE_ERROR_M ? accuracyM : 0;
+  let edge = onEdge(event, nearest, totalSeconds, radius);
+  let totalRange: Circumstances['totalRange'] = null;
+  if (!edge && totalBegin && totalEnd && totalSeconds > 0 && radius > 0) {
+    const range = durationRange(observer, event, radius, { totalBegin, totalEnd, totalSeconds, tooLong });
+    if (!range) edge = true;
+    else if (area || range.clockError > margin || range.tooLong > tooLong || range.lengthShift > LENGTH_HEADROOM_S) {
+      totalRange = {
+        tooLong: range.tooLong,
+        tooShort: range.tooShort,
+        shortest: Math.max(0, range.shortest - range.tooLong),
+        longest: range.longest + range.tooShort,
+      };
+    }
+  }
 
   // Use the same lunar limb as the contact calculation. A very deep
   // partial must never be labelled total by rounding a disc overlap.
@@ -180,10 +203,11 @@ export function circumstances(observer: Astronomy.Observer, event = current): Ci
     totalBegin: shown(totalBegin),
     totalEnd: shown(totalEnd),
     totalSeconds,
+    totalRange,
     kind: totalSeconds || ev.kind !== 'total' ? String(ev.kind) : 'partial',
     edge,
-    margin: nearest === null ? (totalSeconds > 0 ? 30 : 15) : Math.abs(nearest) < NEAR_EDGE_KM ? 30 : 15,
-    tooLong: !totalSeconds ? 0 : inside === null || inside.south < NEAR_EDGE_KM ? 35 : 10,
+    margin,
+    tooLong,
     sunrise: partialBegin !== first,
     sunset: partialEnd !== last,
     peakAt: peak === deepest ? null : +peak.time < +deepest.time ? 'sunset' : 'sunrise',
@@ -192,6 +216,39 @@ export function circumstances(observer: Astronomy.Observer, event = current): Ci
     peak: cap(peak),
     partialEnd: shown(partialEnd),
   };
+}
+
+/** Sample the centre and the rim in every compass direction, including across a sloping path. */
+function durationRange(
+  observer: Astronomy.Observer, event: Eclipse, radius: number,
+  centre: { totalBegin: Frame; totalEnd: Frame; totalSeconds: number; tooLong: number },
+) {
+  let shortest = centre.totalSeconds;
+  let longest = centre.totalSeconds;
+  let tooLong = centre.tooLong;
+  let clockError = 0;
+  for (let bearing = 0; bearing < 360; bearing += 22.5) {
+    const { lat, lng } = destination(observer.latitude, observer.longitude, bearing, radius);
+    // These are individual points, with no further circle to check.
+    const spot = circumstances(observerAt(lat, lng, observer.height), event);
+    if (!spot?.totalBegin || !spot.totalEnd || !spot.totalSeconds || spot.edge) return null;
+    // Along the path both contacts can shift together, leaving the length unchanged.
+    // Allow for the difference from NASA in tests/accuracy.test.mjs and the fraction of a second lost on display.
+    const shift = Math.max(
+      Math.abs(+spot.totalBegin.time - +centre.totalBegin.time),
+      Math.abs(+spot.totalEnd.time - +centre.totalEnd.time),
+    ) / 1000;
+    const modelError = spot.margin === 15 ? 10.5 : 22.5;
+    clockError = Math.max(clockError, shift + modelError + 1);
+    shortest = Math.min(shortest, spot.totalSeconds);
+    longest = Math.max(longest, spot.totalSeconds);
+    // The rim can reach the southern margin even when the centre is well clear.
+    tooLong = Math.max(tooLong, spot.tooLong);
+  }
+  const tooShort = 10;
+  const printed = Math.round(centre.totalSeconds);
+  const lengthShift = Math.max(printed - shortest, longest - printed);
+  return { shortest, longest, tooLong, tooShort, clockError, lengthShift };
 }
 
 /** Shows as ">99.9%", and the picture keeps a bright rim. */
@@ -273,6 +330,9 @@ export function kmInside(table: Limits[], lat: number, lng: number): number | nu
  */
 const MARGIN_KM = 3;
 
+/** A less precise fix needs a wider path margin and cannot support a skyline check. */
+export const MAX_SKYLINE_ERROR_M = 100;
+
 /**
  * How far our clock times can be from NASA's. tests/nasa.mjs works the eclipse out again from
  * NASA's elements. Well inside the path the worst difference is 10 seconds. Closer to the edge
@@ -286,15 +346,20 @@ const MARGIN_KM = 3;
  */
 const NEAR_EDGE_KM = 50;
 
+// Of the 10 s allowance (35 s near the southern limit), reserve 8.5 s
+// (33.5 s there) for the difference from NASA measured in tests/accuracy.test.mjs.
+const LENGTH_HEADROOM_S = 1.5;
+
 /**
  * Totality is promised only where our sums give it and NASA's limits hold the spot with
  * room to spare. Length alone can't tell: it reaches 72 seconds outside NASA's limit.
  * Within the margin on the far side nobody can rule totality out either, so that is edge too.
  */
-function onEdge(event: Eclipse, observer: Astronomy.Observer, totalSeconds: number): boolean {
+function onEdge(event: Eclipse, inside: number | null, totalSeconds: number, accuracyM: number): boolean {
   if (!event.limits) return totalSeconds > 0 && totalSeconds < 60;
-  const inside = kmInside(event.limits, observer.latitude, observer.longitude);
-  return totalSeconds > 0 ? inside === null || inside < MARGIN_KM : inside !== null && inside > -MARGIN_KM;
+  // Even the nearest possible spot must clear the usual margin on either side.
+  const margin = MARGIN_KM + accuracyM / 1000;
+  return totalSeconds > 0 ? inside === null || inside < margin : inside !== null && inside > -margin;
 }
 
 /** Evenly-spaced frames across the whole eclipse, for the time scrubber. */
@@ -338,7 +403,10 @@ export function formatTime(d: Date, zone: string, seconds = false): string {
 
 /** Maximum is an estimate to the nearest minute. Contacts keep their exact second. */
 export function peakTime(c: Circumstances, zone: string): string {
-  return formatTime(new Date(Math.round(+c.peak.time / 60_000) * 60_000), zone);
+  // Keep a clipped peak in the minute of sunrise or sunset. Never round past the last frame.
+  if (c.peakAt) return formatTime(c.peak.time, zone);
+  const rounded = Math.round(+c.peak.time / 60_000) * 60_000;
+  return formatTime(new Date(Math.min(rounded, c.partialEnd ? +c.partialEnd.time : Infinity)), zone);
 }
 
 export function duration(seconds: number): string {

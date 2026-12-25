@@ -3,7 +3,7 @@
  * It runs at build time for the place pages and in the browser for the question box,
  * so it may use nothing but the answer.
  */
-import { beside, litSun, longLength, slugOf, toMinute, type Answer, type Step } from '../../answer.ts';
+import { beside, litSun, slugOf, toMinute, type Answer, type Step } from '../../answer.ts';
 
 type Shape = { dark: boolean; moonX: number; moonY: number; moonR: number; fraction: number };
 
@@ -84,7 +84,7 @@ const GLYPHS: Record<string, string> = {
 };
 
 /** A figure written in little suns: each hole is the shape the Sun will be. */
-export function punched(text: string, shape: Shape, label: string): string {
+export function punched(text: string, shape: Shape, label?: string): string {
   const id = fresh('p');
   let x = 0;
   const marks: string[] = [];
@@ -101,7 +101,8 @@ export function punched(text: string, shape: Shape, label: string): string {
   const thin = !shape.dark && shape.fraction > 0.8;
   const holes = thin ? `<g class="holes">${marks.join('').replaceAll(`#${id}`, `#${id}h`)}</g>` : '';
   const hole = thin ? `<symbol id="${id}h" viewBox="-1.1 -1.1 2.2 2.2" overflow="visible"><circle r=".7"/></symbol>` : '';
-  return `<svg class="punched${shape.dark ? ' is-dark' : ''}" viewBox="-2 -2 ${(x - 1) * 10 + 3} 73" role="img" aria-label="${label}"><defs>${sunSymbol(id, shape)}${hole}</defs>${holes}${marks.join('')}</svg>`;
+  const access = label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"';
+  return `<svg class="punched${shape.dark ? ' is-dark' : ''}" viewBox="-2 -2 ${(x - 1) * 10 + 3} 73" ${access}><defs>${sunSymbol(id, shape)}${hole}</defs>${holes}${marks.join('')}</svg>`;
 }
 
 /** One little sun, for a list or a row of moments. */
@@ -133,10 +134,11 @@ export function heading(a: Answer): string {
 
 /** The figure written in suns. */
 export function figure(a: Answer): string {
+  if (a.totalRange) return `${punched('100%', a)}<strong>Dark for ${a.length}</strong>`;
   if (a.kind === 'total') {
     const s = Math.round(a.seconds);
     const text = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    return punched(text, a, `${longLength(a.seconds)} of darkness`);
+    return `${punched(text, a)}<strong>${a.length} of darkness</strong>`;
   }
   if (a.kind === 'edge') return punched('?', a, 'Not known');
   const pct = a.fraction > 0.999 ? '>99%' : `${Math.min(99, Math.round(a.fraction * 100))}%`;
@@ -145,8 +147,9 @@ export function figure(a: Answer): string {
 
 /** One line beside the answer, never in place of it. */
 export function aside(a: Answer): string {
+  if (a.cut) return `At ${a.cut} the Sun is too low to throw a picture on the ground. You’ll need a clear view to the ${a.compass}.`;
   switch (kindOf(a)) {
-    case 'dark': return `Dark for about ${longLength(a.seconds)}. The little suns on the ground go out while the Sun is covered. The colander shows you that. It can’t tell you when to look.`;
+    case 'dark': return 'The little suns on the ground go out while the Sun is covered. The colander shows you that. It can’t tell you when to look.';
     case 'edge': return 'We can’t promise the dark here. Only further inside the path does the colander have no doubts.';
     case 'nearly': return `${a.covered} is not dark. The little suns thin to slivers and then fatten again. Glasses on the whole time.`;
     default: return `Hold a colander over the pavement at ${toMinute(a.maxClock)} and every hole throws a Sun with a bite out of it.`;
@@ -154,16 +157,19 @@ export function aside(a: Answer): string {
 }
 
 /** The whole answer block: on a place page it is built once, on the front page for whatever was asked. `town` is one of ours, with a page to link to. */
-export function answerBlock(a: Answer, plain: string, r: string, town = '', next = ''): string {
+export function answerBlock(a: Answer, plain: string, r: string, links: { town?: string; sky?: string; next?: string; actions?: string }): string {
+  const { town, sky = '', next, actions = '' } = links;
   const more = town
-    ? `<p class="next"><a href="${r}places/${slugOf(town)}.html">${town}’s own page</a> has the times, the sky in past years and a calendar file.</p>` : '';
+    ? `<p class="next"><a href="${r}places/${slugOf(town)}.html">${town}’s own page</a> has the times and the sky in past years.</p>` : '';
   return `<div class="answer is-${kindOf(a)}">
     <div class="figure">${figure(a)}</div>
     <p class="plain" data-answer><strong>${plain}</strong></p>
     ${beside(a)}
+    ${sky}
     <p class="aside">${aside(a)}</p>
     ${next ? `<p class="nearest">${next}</p>` : ''}
     ${moments(a.steps)}
+    ${actions}
     ${more}
   </div>`;
 }
