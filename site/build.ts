@@ -33,8 +33,9 @@ ${open.map(p => `  <url><loc>${urlOf(p.path)}</loc><lastmod>${READ}</lastmod></u
 write('robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\n`);
 // How many places the site has, and how many have an answer today.
 write('facts-status.json', JSON.stringify({ places: ctx.site.all.length, answered: ctx.site.all.length, read: READ }) + '\n');
+const front = all.find(page => page.kind === 'front')!;
 write('site.webmanifest', JSON.stringify({
-  name: `${face.name}: the solar eclipse of 2 August 2027`, short_name: face.name, description: face.description,
+  name: front.title, short_name: face.name, description: front.description,
   start_url: './', display: 'standalone', background_color: face.theme[0], theme_color: face.theme[0],
   icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }, { src: 'icon-512.png', sizes: '512x512', type: 'image/png' }],
 }, null, 2) + '\n');

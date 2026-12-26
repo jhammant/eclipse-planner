@@ -9,7 +9,7 @@ import { estimate, lengthMargin, longLength, plainAnswer, toMinute, type Answer,
 import { calendar, calendarAdvice, type CalendarEvent } from './calendar.ts';
 import { counter } from './counter.ts';
 import { eyeRule, eyeWords, NASA_SAFETY } from './eyes.ts';
-import { advice, ADVICE_READ, adviceCountries, cite, day, entry, mark, READ, sources, WARNINGS, type Source } from './facts.ts';
+import { advice, ADVICE_READ, adviceCountries, cite, day, entry, expires, mark, READ, sources, WARNINGS, type Source } from './facts.ts';
 import type { PlaceData, Site } from './model.ts';
 
 export const ORIGIN = 'https://eclipse.hammantlabs.com';
@@ -21,7 +21,7 @@ export const GLASSES_BY = '2027-07-01';
 export const FORECAST_FROM = '2027-07-27';
 
 export interface Page {
-  /** "" for the front page, "places/tarifa.html", "2026/index.html". */
+  /** "index.html" for the front page, "places/tarifa.html", "2026/index.html". */
   path: string;
   kind: 'front' | 'place' | 'trust' | 'archive' | 'notfound';
   title: string;
@@ -81,7 +81,7 @@ export function safety(): string {
 /** The rule again and what to buy, for a place page. The full text stays on the front page. */
 export function safetyShort(a: Answer, r: string): string {
   return `${eyeRule(a.dark)}
-  <p data-keep>Buy glasses marked ISO 12312-2 and check them for damage. Sunglasses won’t protect you. <a href="${r}index.html#safety">How to watch safely</a>. Source: ${cite(sources.safety)}.</p>`;
+  <p data-keep>Buy glasses marked ISO 12312-2 and check them for damage. Sunglasses won’t protect you. <a href="${r || './'}#safety">How to watch safely</a>. Source: ${cite(sources.safety)}.</p>`;
 }
 
 // ---------------------------------------------------------------- travel: links only
@@ -129,7 +129,7 @@ export function when(s: Site, r: string): string {
       ${link(entry('Spain'), 'Spain')}, ${link(entry('Morocco'), 'Morocco')}, ${link(entry('Egypt'), 'Egypt')}. Renewing takes time: ${link(sources.passport, 'GOV.UK on renewing')}. Read ${day(READ)}.</li>
     <li><strong>By ${day(DECIDE_BY)}: check travel advice and decide where to watch.</strong> That is six months before, and it is our suggestion: nobody publishes a last day. Read the <a href="${sources.adviceIndex.url}">Foreign Office’s page</a> for the country first. A place well inside the band is safer than one near the edge, where a few kilometres decide between dark and not dark. <a href="${r}calendar/decide-by.ics">Put “decide by” in your calendar</a>.</li>
     <li ${mark(sources.insurance, 'Insurance: gov.uk/guidance/foreign-travel-insurance (not read by us lately)')}><strong>Before you pay for a trip: insurance.</strong> ${link(sources.insurance, 'GOV.UK on travel insurance')}, read ${day(READ)}.</li>
-    <li data-keep><strong>By ${day(GLASSES_BY)}: glasses.</strong> Buy <a href="${r}index.html#safety">eclipse glasses marked ISO 12312-2</a> and check them for damage. They stay on for every partial phase.</li>
+    <li data-keep><strong>By ${day(GLASSES_BY)}: glasses.</strong> Buy <a href="${r || './'}#safety">eclipse glasses marked ISO 12312-2</a> and check them for damage. They stay on for every partial phase.</li>
     <li><strong>From ${day(FORECAST_FROM)}: the forecast.</strong> Check your spot here. The hourly cloud forecast should show from that day, if the forecast service answers.</li>
     <li ${mark(sources.engine)}><strong>Monday 2 August: be in place early.</strong> The Moon first touches the Sun at about ${first('Tarifa')} in Tarifa and at about ${first('Luxor')} in Luxor, local time. <a href="${r}calendar/eclipse-2027.ics">Put the day in your calendar</a>.</li>
   </ol>`;
@@ -287,19 +287,38 @@ export const sentence = {
 
 // ---------------------------------------------------------------- labels for search engines
 
-const org = { '@type': 'Organization', name: 'Hammant Labs', url: 'https://hammantlabs.com/', email: MAIL };
+const org = { '@type': 'Organization', name: 'Hammant Labs' };
 
-export function eventLabel(p: PlaceData): object {
-  const a = p.answer;
+export type SearchText = Pick<Page, 'title' | 'description'>;
+
+export const placeFallback = (name: string): SearchText => ({
+  title: `${name} solar eclipse guide`,
+  description: `Read about the solar eclipse in ${name}, how to protect your eyes and how to check the view from your spot.`,
+});
+
+/** Starts are rounded down. The peak is already rounded to the nearest minute. */
+export function placeText({ name, answer: a }: PlaceData, date: string, now = Date.now()): SearchText {
+  const fallback = placeFallback(name);
+  if (!date || !a?.maxClock || !a.first || !a.last || now > expires(sources.engine)) return fallback;
+
+  const title = `${name} solar eclipse ${date.slice(0, 4)}`;
+  const on = day(date);
+  if (a.kind === 'total') {
+    if (!a.second?.clock || !a.third || !a.length || !(a.seconds > 0)) return fallback;
+    const start = toMinute(a.second.clock);
+    return {
+      title: `${title} | Total from about ${start}`,
+      description: `${name} has a total solar eclipse on ${on}. Totality starts at about ${start} local time and lasts about ${longLength(a.seconds)}.`,
+    };
+  }
+  if (a.kind === 'edge') return {
+    title: `${title} | On the edge, peak about ${a.maxClock}`,
+    description: `${name} is on the edge of the path and may miss totality. The solar eclipse on ${on} peaks at about ${a.maxClock} local time.`,
+  };
+  if (a.kind !== 'partial' || !a.covered) return fallback;
   return {
-    '@context': 'https://schema.org', '@type': 'Event',
-    name: `${{ total: 'Total solar', partial: 'Partial solar', edge: 'Solar' }[a.kind]} eclipse in ${p.name}`,
-    description: sentence.plain(a),
-    startDate: a.first!.utc.toISOString(), endDate: a.last!.utc.toISOString(),
-    eventStatus: 'https://schema.org/EventScheduled', eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
-    isAccessibleForFree: true,
-    location: { '@type': 'Place', name: p.name, address: { '@type': 'PostalAddress', addressLocality: p.name, addressCountry: p.country }, geo: { '@type': 'GeoCoordinates', latitude: p.lat, longitude: p.lng } },
-    organizer: org, url: pageUrl(p),
+    title: `${title} | Partial, peak about ${a.maxClock}`,
+    description: `The partial solar eclipse in ${name} on ${on} peaks at about ${a.maxClock} local time, when the Moon covers ${a.covered.replace('>', 'over ')} of the Sun.`,
   };
 }
 
@@ -308,12 +327,9 @@ export const crumbs = (items: [string, string][]): object => ({
   itemListElement: items.map(([name, path], i) => ({ '@type': 'ListItem', position: i + 1, name, item: urlOf(path) })),
 });
 
-export const siteLabel = (name: string, description: string): object => ({
-  '@context': 'https://schema.org', '@type': 'WebSite', name, description, url: ORIGIN + '/', inLanguage: 'en-GB', publisher: org,
-});
-
-export const pageLabel = (type: string, name: string, path: string): object => ({
-  '@context': 'https://schema.org', '@type': type, name, url: urlOf(path), inLanguage: 'en-GB', publisher: org, dateModified: READ,
+export const pageLabel = (type: string, path: string, text: SearchText): object => ({
+  '@context': 'https://schema.org', '@type': type, name: text.title, description: text.description,
+  url: urlOf(path), inLanguage: 'en-GB', publisher: org,
 });
 
 // ---------------------------------------------------------------- pages about the site itself
@@ -342,8 +358,8 @@ export function trustPages(s: Site, name: string, counts: boolean): TrustPage[] 
     `<tr><th scope="row">${what}</th><td><a href="${src.url}">${src.name}</a></td><td>${day(src.read)}</td><td>${src === sources.safety ? 'Never' : `${day(new Date(Date.parse(src.read) + src.lasts * 86_400_000).toISOString().slice(0, 10))}, unless it is read again`}</td></tr>`).join('\n      ');
   return [{
     path: 'about.html', label: 'About', type: 'AboutPage',
-    title: `About ${name}`,
-    description: `${name} answers one question about Monday 2 August 2027: what will the Sun do where you are? Who makes it and what it can’t tell you.`,
+    title: `About the solar eclipse planner | ${name}`,
+    description: 'Find out who makes the solar eclipse planner, how to check the view from your spot and what the estimates can tell you.',
     body: `<h1>About ${name}</h1>
   <p>This site answers one question about one morning: what will the Sun do where you are on Monday 2 August 2027?</p>
   <p>Type a town or a postcode for local times and an estimate of how much of the Sun the Moon will cover. Move the pin to where you’ll stand or choose an exact address to check whether a hill or a building blocks your view. If a height or map service doesn’t answer, the planner says so.</p>
@@ -353,7 +369,7 @@ export function trustPages(s: Site, name: string, counts: boolean): TrustPage[] 
   <p>The code is public under the MIT licence: <a href="${REPO}">${REPO.replace('https://', '')}</a>.</p>
   <h2>What it can’t tell you</h2>
   <ul>
-    <li>When to take your glasses off. No clock, countdown, colander or drawing can. <a href="index.html#safety">The rule about eyes</a> says what does.</li>
+    <li>When to take your glasses off. No clock, countdown, colander or drawing can. <a href="./#safety">The rule about eyes</a> says what does.</li>
     <li>The weather on the day. We show how often the sky was clear in past years, and a forecast from ${day(FORECAST_FROM)}.</li>
     <li>Trees and fences. No map has them, so the planner asks you.</li>
     <li>Whether it is safe or wise to travel somewhere. We link to the Foreign Office. We repeat only where it advises against going, with the day we read it.</li>
@@ -362,16 +378,16 @@ export function trustPages(s: Site, name: string, counts: boolean): TrustPage[] 
   <p>The planner for the eclipse of 12 August 2026 is <a href="2026/">kept here</a>.</p>`,
   }, {
     path: 'contact.html', label: 'Contact', type: 'ContactPage',
-    title: `Contact ${name}`,
-    description: `Write to ${MAIL}. One person reads it. Where to send a correction, a question or a complaint about ${name}.`,
+    title: `Contact us about the eclipse | ${name}`,
+    description: 'How to email Hammant Labs with a question about the solar eclipse planner or report a mistake.',
     body: `<h1>Contact</h1>
   <p>Write to <a href="mailto:${MAIL}">${MAIL}</a>. One person reads it.</p>
   <p>Found something wrong? <a href="report-a-mistake.html">Report a mistake</a> says what to send so that we can check it fast.</p>
   <p>Hammant Labs is a trading name of ROLOZOLO LTD, a company registered in England and Wales, number 17027824.</p>`,
   }, {
     path: 'privacy.html', label: 'Privacy', type: 'WebPage',
-    title: `Privacy on ${name}`,
-    description: `${name} has no accounts and sets no cookies. What leaves your device when you check a spot, and who receives it.`,
+    title: `Solar eclipse planner privacy | ${name}`,
+    description: 'See what information leaves your device when you use the solar eclipse planner and which services receive it.',
     body: `<h1>Privacy</h1>
   <p>There are no accounts, no cookies and no adverts. We never learn who you are. This page says what leaves your device, and when.</p>
   <h2>When you only read</h2>
@@ -403,11 +419,11 @@ export function trustPages(s: Site, name: string, counts: boolean): TrustPage[] 
   <p>Write to <a href="mailto:${MAIL}">${MAIL}</a>. Hammant Labs is a trading name of ROLOZOLO LTD, registered in England and Wales, number 17027824.</p>`,
   }, {
     path: 'how-we-check.html', label: 'How we check', type: 'WebPage',
-    title: `How ${name} checks its facts`,
-    description: `Where every figure on ${name} comes from, the day each source was last read, and what happens to a fact when nobody reads it again.`,
+    title: `How we check the eclipse times | ${name}`,
+    description: 'See the sources for the solar eclipse times, when we last checked them and how far the estimates can be out.',
     body: `<h1>How we check</h1>
   <p>Every fact on this site says where it comes from and the day we read it. When a reading gets too old, a small script in your browser takes the fact off the page and puts one plain line in its place. Without scripts, and in a calendar file you saved or a search result, the old words stay: go by the day beside them. We also refuse to publish a new version while any reading is too old.</p>
-  <p>One thing never leaves: <a href="index.html#safety">the rule about eyes</a>.</p>
+  <p>One thing never leaves: <a href="./#safety">the rule about eyes</a>.</p>
   <div class="scroll"><table class="sources">
     <thead><tr><th>What</th><th>Where from</th><th>Last read</th><th>Leaves the page</th></tr></thead>
     <tbody>
@@ -436,8 +452,8 @@ export function trustPages(s: Site, name: string, counts: boolean): TrustPage[] 
   <p>Seen a mistake? <a href="report-a-mistake.html">Tell us</a>.</p>`,
   }, {
     path: 'report-a-mistake.html', label: 'Report a mistake', type: 'WebPage',
-    title: `Report a mistake on ${name}`,
-    description: `Tell ${name} about a wrong time, a wrong place or a dead link. What to send to ${MAIL} and what we do with it.`,
+    title: `Eclipse planner corrections | ${name}`,
+    description: 'Report an incorrect eclipse time, a misplaced town or a broken link. See what to send and how we check corrections.',
     body: `<h1>Report a mistake</h1>
   <p>Write to <a href="mailto:${MAIL}?subject=Mistake%20on%20the%20eclipse%20planner">${MAIL}</a> and tell us three things:</p>
   <ol>

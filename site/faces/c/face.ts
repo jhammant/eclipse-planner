@@ -27,7 +27,7 @@ const COMPASS: Record<string, string> = {
 
 function layout(page: Page, ctx: Ctx): string {
   const r = rootOf(page.path);
-  const home = page.kind === 'front' ? `<span class="wordmark">${mark16}${name}</span>` : `<a class="wordmark" href="${r}index.html">${mark16}${name}</a>`;
+  const home = page.kind === 'front' ? `<span class="wordmark">${mark16}${name}</span>` : `<a class="wordmark" href="${r || './'}">${mark16}${name}</a>`;
   return `<!doctype html>
 <html lang="en-GB"${page.kind === 'archive' ? ' data-archive' : ''}>
   <head>
@@ -188,10 +188,10 @@ function place(p: PlaceData, ctx: Ctx): string {
         ${safetyShort(a, '../')}
       </section>
 
-      <p class="exact"><a href="../index.html#lat=${p.lat}&amp;lng=${p.lng}">Look up your own street in ${p.name}</a>: the hills and buildings between you and the Sun.</p>
+      <p class="exact"><a href="../#lat=${p.lat}&amp;lng=${p.lng}">Look up your own street in ${p.name}</a>: the hills and buildings between you and the Sun.</p>
       <nav class="along" aria-label="Other places">
         ${before ? `<a href="${before.slug}.html">${tile(before.answer, 26)} ${before.name}</a>` : '<span></span>'}
-        <a href="../index.html#path">The timetable</a>
+        <a href="../#path">The timetable</a>
         ${after ? `<a href="${after.slug}.html">${after.name} ${tile(after.answer, 26)}</a>` : '<span></span>'}
       </nav>
     </article>`;
@@ -200,20 +200,12 @@ function place(p: PlaceData, ctx: Ctx): string {
 const face: Face = {
   id: 'c', name,
   promise: 'Does your street go dark on 2 August?',
-  description: 'Type a town and read the notice for your street: whether the eclipse of Monday 2 August 2027 turns the day dark there, and at what time.',
   theme: ['#F4EFE2', '#14153A'],
   layout, front, place,
-  placeTitle: p => {
-    const a = p.answer;
-    return a.kind === 'total' ? `${p.name}: dark at ${toMinute(a.second!.clock)} on 2 August 2027`
-      : a.kind === 'edge' ? `${p.name}: on the edge of the dark, 2 August 2027`
-      : `${p.name}: no dark, ${a.about} covered on 2 August 2027`;
-  },
-  placeDescription: p => `${sentence.plain(p.answer)} The morning by the clock, the sky in past years and a calendar file.`,
   archive: () => `<article class="words">
         <p class="where">This notice has come down</p>
         <h1>12 August 2026</h1>
-        <p>Type a place to replay the eclipse from there. The path of totality crossed Greenland, Iceland and Spain. The UK saw a partial eclipse low in the evening sky. <a href="../index.html">Read the notice for 2 August 2027</a>.</p>
+        <p>Type a place to replay the eclipse from there. The path of totality crossed Greenland, Iceland and Spain. The UK saw a partial eclipse low in the evening sky. <a href="../">Read the notice for 2 August 2027</a>.</p>
       </article>
       ${spot()}
       <section id="safety">
@@ -223,7 +215,7 @@ const face: Face = {
   trust: (t: TrustPage) => `<article class="words">${t.body}</article>`,
   notFound: ctx => `<article class="words">
         <h1>No such street</h1>
-        <p>There is no page at this address. <a href="index.html">Look up a town or a postcode</a>, or pick a place:</p>
+        <p>There is no page at this address. <a href="./">Look up a town or a postcode</a>, or pick a place:</p>
         <ul class="streets">${ctx.site.all.map(p => `<li><a href="places/${p.slug}.html">${tile(p.answer, 26)}<b>${p.name}</b></a></li>`).join('\n        ')}</ul>
       </article>`,
 };

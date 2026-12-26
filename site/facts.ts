@@ -123,10 +123,12 @@ export const mark = attrs;
 /** "NASA’s path table, read 23 December 2026" as a link. */
 export const cite = (s: Source, verb = 'read') => `<a href="${s.url}">${s.name}</a>, ${verb} ${day(s.read)}`;
 
+export const expires = (source: Source) => Date.parse(source.read) + source.lasts * 86_400_000;
+
 /** Sources whose reading is too old on a day. The release script refuses to publish any of them. */
 export function stale(now = Date.now()): Source[] {
   const all = [...Object.values(sources), ...adviceCountries.map(c => advice(c)!), entry('Spain'), entry('Morocco'), entry('Egypt')];
-  return all.filter(s => now - Date.parse(s.read) > s.lasts * 86_400_000);
+  return all.filter(s => now > expires(s));
 }
 
 /**
@@ -134,4 +136,20 @@ export function stale(now = Date.now()): Source[] {
  * into view. A fact whose reading is too old gives way to one plain line, whether or not anybody
  * has published since. Anything marked data-keep stays where it is.
  */
-export const EXPIRY_SCRIPT = `(function(){var m=['January','February','March','April','May','June','July','August','September','October','November','December'];function go(){var n=Date.now(),a=document.querySelectorAll('[data-fact]:not([data-out])');for(var i=0;i<a.length;i++){var e=a[i],p=(e.getAttribute('data-read')||'').split('-'),r=Date.UTC(+p[0],p[1]-1,+p[2]),l=+(e.getAttribute('data-lasts')||30);if(!(n-r<=l*864e5)){var k=[].slice.call(e.querySelectorAll('[data-keep]'));e.removeAttribute('data-answer');e.setAttribute('data-out','');e.textContent=e.getAttribute('data-gone')||('We last read this on '+(+p[2])+' '+m[p[1]-1]+' '+p[0]+'. That is too long ago to show it.');for(var j=0;j<k.length;j++)e.appendChild(k[j]);}}}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go();setInterval(go,36e5);document.addEventListener('visibilitychange',go);})();`;
+export function expiryScript(fallback?: { title: string; description: string }): string {
+  // A place page can stay open, or be served from a build made before the times expired.
+  const update = fallback ? `
+    if (n > ${expires(sources.engine)}) {
+      var text = ${JSON.stringify(fallback).replace(/</g, '\\u003c')};
+      document.title = text.title;
+      document.querySelectorAll('meta[property="og:title"],meta[name="twitter:title"]').forEach(function(m){m.content=text.title});
+      document.querySelectorAll('meta[name="description"],meta[property="og:description"],meta[name="twitter:description"]').forEach(function(m){m.content=text.description});
+      var script = document.querySelector('script[type="application/ld+json"]');
+      if (!script) return;
+      var page = JSON.parse(script.textContent);
+      page.name = text.title;
+      page.description = text.description;
+      script.textContent = JSON.stringify(page);
+    }` : '';
+  return `(function(){var m=['January','February','March','April','May','June','July','August','September','October','November','December'];function go(){var n=Date.now(),a=document.querySelectorAll('[data-fact]:not([data-out])');for(var i=0;i<a.length;i++){var e=a[i],p=(e.getAttribute('data-read')||'').split('-'),r=Date.UTC(+p[0],p[1]-1,+p[2]),l=+(e.getAttribute('data-lasts')||30);if(!(n-r<=l*864e5)){var k=[].slice.call(e.querySelectorAll('[data-keep]'));e.removeAttribute('data-answer');e.setAttribute('data-out','');e.textContent=e.getAttribute('data-gone')||('We last read this on '+(+p[2])+' '+m[p[1]-1]+' '+p[0]+'. That is too long ago to show it.');for(var j=0;j<k.length;j++)e.appendChild(k[j]);}}${update}}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go();setInterval(go,36e5);document.addEventListener('visibilitychange',go);})();`;
+}

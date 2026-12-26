@@ -1,5 +1,7 @@
 /** Every page of the site for one face. */
-import { crumbs, eventLabel, pageLabel, siteLabel, trustPages, type Page } from './blocks.ts';
+import { archive as past } from '../src/eclipse.ts';
+import { day } from './facts.ts';
+import { crumbs, pageLabel, placeText, trustPages, type Page } from './blocks.ts';
 import type { Ctx, Face } from './face.ts';
 import { site } from './model.ts';
 import plain from './faces/plain/face.ts';
@@ -29,33 +31,41 @@ export function context(face: Face, counts = Boolean(process.env.VITE_POSTHOG_KE
 }
 
 export function pages(face: Face, ctx: Ctx = context(face)): Page[] {
-  const front: Page = {
-    path: 'index.html', kind: 'front', tool: true,
-    title: `${face.name}: the solar eclipse of 2 August 2027`,
-    description: face.description,
-    main: face.front(ctx),
-    labels: [siteLabel(face.name, face.description)],
+  const { date } = ctx.site.eclipse;
+  const planner = date ? `Solar eclipse planner for ${day(date)}` : 'Solar eclipse planner';
+  const branded = `${face.name} | ${planner}`;
+  const home = {
+    title: branded.length <= 60 ? branded : planner,
+    description: 'Check local times for the solar eclipse, how much of the Sun the Moon will cover and whether hills or buildings could block your view.',
   };
-  const places = ctx.site.all.map((p): Page => ({
-    path: `places/${p.slug}.html`, kind: 'place', place: p,
-    title: face.placeTitle(p), description: face.placeDescription(p),
-    main: face.place(p, ctx),
-    labels: [eventLabel(p), crumbs([[face.name, 'index.html'], [p.name, `places/${p.slug}.html`]])],
-  }));
+  const front: Page = {
+    path: 'index.html', kind: 'front', tool: true, ...home,
+    main: face.front(ctx), labels: [pageLabel('WebSite', 'index.html', home)],
+  };
+  const places = ctx.site.all.map((p): Page => {
+    const text = placeText(p, date);
+    return {
+      path: p.path, kind: 'place', place: p, ...text,
+      main: face.place(p, ctx),
+      labels: [pageLabel('WebPage', p.path, text), crumbs([[face.name, ''], [p.name, p.path]])],
+    };
+  });
   const trust = ctx.trust.map((t): Page => ({
     path: t.path, kind: 'trust', title: t.title, description: t.description,
-    main: face.trust(t, ctx), labels: [pageLabel(t.type, t.title, t.path)],
+    main: face.trust(t, ctx), labels: [pageLabel(t.type, t.path, t)],
   }));
+  const replay = {
+    title: past.date ? `Replay the solar eclipse of ${day(past.date)}` : 'Replay the previous solar eclipse',
+    description: 'See how the past solar eclipse looked from your town or postcode. This eclipse is over.',
+  };
   const archive: Page = {
-    path: '2026/index.html', kind: 'archive', tool: true, hidden: true,
-    title: 'The eclipse of 12 August 2026, replayed',
-    description: 'This eclipse is over. Replay the solar eclipse of 12 August 2026 from your own spot, or plan for 2 August 2027.',
-    main: face.archive(ctx), labels: [pageLabel('WebPage', 'The eclipse of 12 August 2026, replayed', '2026/index.html')],
+    path: '2026/index.html', kind: 'archive', tool: true, hidden: true, ...replay,
+    main: face.archive(ctx), labels: [pageLabel('WebPage', '2026/index.html', replay)],
   };
   const lost: Page = {
     path: '404.html', kind: 'notfound', hidden: true,
-    title: `Page not found on ${face.name}`,
-    description: 'There is no page at this address. Check a town or a postcode for the eclipse of 2 August 2027, or pick a place from the list.',
+    title: `Eclipse planner page not found | ${face.name}`,
+    description: 'There is no page at this address. Return to the solar eclipse planner or choose a place from the list.',
     main: face.notFound(ctx), labels: [],
   };
   return [front, ...places, ...trust, archive, lost];
