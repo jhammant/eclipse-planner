@@ -19,8 +19,8 @@ function layout(page: Page, ctx: Ctx): string {
   const r = rootOf(page.path);
   const top = page.kind === 'front'
     ? `<div><p>Monday 2 August 2027</p><h1>${name}</h1></div>\n      <img src="${r}phases.svg" width="420" height="112" alt="" vite-ignore>`
-    : page.kind === 'archive' ? `<div><p>This eclipse is over</p><h1>12 August 2026</h1></div>\n      <a href="${r}index.html">Plan for 2 August 2027</a>`
-    : `<div><p>Monday 2 August 2027</p><p class="site"><a href="${r}index.html">${name}</a></p></div>`;
+    : page.kind === 'archive' ? `<div><p>This eclipse is over</p><h1>12 August 2026</h1></div>\n      <a href="${r || './'}">Plan for 2 August 2027</a>`
+    : `<div><p>Monday 2 August 2027</p><p class="site"><a href="${r || './'}">${name}</a></p></div>`;
   const nav = page.kind === 'front' ? `<nav aria-label="Planner">
       <a href="#path">Totality</a>
       <a href="#uk">UK times</a>
@@ -142,18 +142,15 @@ function place(p: PlaceData, ctx: Ctx): string {
       ${p.inUK ? '' : `<h2>Before you travel</h2><p>${adviceLink(p.country)}. It changes, so read it yourself.</p>`}
       <h2>Watch safely</h2>
       ${safetyShort(a, '../')}
-      <p><a href="../index.html#lat=${p.lat}&amp;lng=${p.lng}">Check an exact spot in ${p.name}</a> for hills and buildings.</p>
+      <p><a href="../#lat=${p.lat}&amp;lng=${p.lng}">Check an exact spot in ${p.name}</a> for hills and buildings.</p>
     </article>`;
 }
 
 const plain: Face = {
   id: 'plain', name,
   promise: name,
-  description: 'Where to see totality on Monday 2 August 2027, when to watch in the UK and how to check the view from your spot.',
   theme: ['#123f38', '#123f38'],
   layout, front, place,
-  placeTitle: p => `${p.name}: solar eclipse on 2 August 2027`,
-  placeDescription: p => `${sentence.plain(p.answer)} Times on the local clock, the sky in past years and a calendar file.`,
   archive: () => `<p>Type a place to replay the eclipse from there. The path of totality crossed Greenland, Iceland and Spain. The UK saw a partial eclipse low in the evening sky.</p>
       ${spot()}
       <section id="safety">
@@ -162,7 +159,7 @@ const plain: Face = {
       </section>`,
   trust: (t: TrustPage) => `<article class="words">${t.body}</article>`,
   notFound: ctx => `<article class="words"><h1>There is no page here</h1>
-      <p><a href="index.html">Check a town or a postcode</a> on the front page, or pick a place:</p>
+      <p><a href="./">Check a town or a postcode</a> on the front page, or pick a place:</p>
       <p>${ctx.site.all.map(p => `<a href="places/${p.slug}.html">${p.name}</a>`).join(', ')}.</p></article>`,
 };
 

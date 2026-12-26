@@ -10,7 +10,7 @@ import { calendars } from '../site/blocks.ts';
 import { calendar } from '../site/calendar.ts';
 import { litSun } from '../site/answer.ts';
 import { eyeRule, eyeWords } from '../site/eyes.ts';
-import { ADVICE_READ, day, EXPIRY_SCRIPT, READ, stale, travelWarning, WARNINGS } from '../site/facts.ts';
+import { ADVICE_READ, day, expiryScript, READ, stale, travelWarning, WARNINGS } from '../site/facts.ts';
 import { visible, withoutAdviceFacts } from './read.mjs';
 import { site } from '../site/model.ts';
 import { context, document, loadFace, pages, FACES } from '../site/render.ts';
@@ -216,10 +216,11 @@ for (const id of FACES) {
   });
 
   test(`${id}: a search label promises no kind of eclipse at the edge`, () => {
-    const name = path => html[path].match(/"@type":"Event","name":"([^"]*)"/)[1];
-    assert.equal(name('places/tripoli.html'), 'Solar eclipse in Tripoli');
-    assert.equal(name('places/tarifa.html'), 'Total solar eclipse in Tarifa');
-    assert.equal(name('places/granada.html'), 'Partial solar eclipse in Granada');
+    const name = path => html[path].match(/"@type":"WebPage","name":"([^"]*)"/)[1];
+    assert.match(name('places/tripoli.html'), /On the edge/);
+    assert.doesNotMatch(name('places/tripoli.html'), /total|partial/i);
+    assert.match(name('places/tarifa.html'), /Total from about 10:44/);
+    assert.match(name('places/granada.html'), /Partial/);
   });
 
   test(`${id}: the 2026 page isn’t shared with a picture of 2027`, () => {
@@ -306,7 +307,7 @@ function factsOf(page) {
 
 /** Run the page's own expiry script as if it were `now`. */
 function expire(facts, now) {
-  vm.runInNewContext(EXPIRY_SCRIPT, {
+  vm.runInNewContext(expiryScript(), {
     Date: { now: () => now, UTC: Date.UTC }, setInterval() {},
     document: { readyState: 'complete', querySelectorAll: () => facts.filter(f => !('data-out' in f.attrs)), addEventListener() {} },
   });
@@ -316,7 +317,7 @@ test('a page left open lets go of a fact when its time comes', () => {
   const facts = factsOf('<p data-fact data-source="x" data-read="2026-12-24" data-lasts="31">');
   const later = [];
   const clock = { now: Date.parse('2026-12-24') };
-  vm.runInNewContext(EXPIRY_SCRIPT, {
+  vm.runInNewContext(expiryScript(), {
     Date: { now: () => clock.now, UTC: Date.UTC }, setInterval: f => later.push(f),
     document: { readyState: 'complete', querySelectorAll: () => facts, addEventListener() {} },
   });

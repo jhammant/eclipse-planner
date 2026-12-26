@@ -1,7 +1,7 @@
 /** What a face is: one idea, and the pages drawn with it. The facts come from elsewhere and are the same in all of them. */
 import type { Answer } from './answer.ts';
-import { EXPIRY_SCRIPT } from './facts.ts';
-import { ORIGIN, rootOf, urlOf, esc, type Page, type TrustPage } from './blocks.ts';
+import { expiryScript } from './facts.ts';
+import { ORIGIN, rootOf, urlOf, esc, placeFallback, type Page, type TrustPage } from './blocks.ts';
 import type { Place } from '../src/places.ts';
 import type { PlaceData, Site } from './model.ts';
 
@@ -17,15 +17,12 @@ export interface Face {
   name: string;
   /** The front page's heading: eight words at most. */
   promise: string;
-  description: string;
   /** The browser's own colour around the page, light and dark. */
   theme: [string, string];
   /** The whole document around a page. */
   layout(page: Page, ctx: Ctx): string;
   front(ctx: Ctx): string;
   place(p: PlaceData, ctx: Ctx): string;
-  placeTitle(p: PlaceData): string;
-  placeDescription(p: PlaceData): string;
   /** The page for the eclipse of 2026, which is over. */
   archive(ctx: Ctx): string;
   trust(t: TrustPage, ctx: Ctx): string;
@@ -68,6 +65,8 @@ export function head(page: Page, face: Face): string {
     <meta property="og:image:width" content="${past ? 512 : 1200}">
     <meta property="og:image:height" content="${past ? 512 : 630}">
     <meta name="twitter:card" content="${past ? 'summary' : 'summary_large_image'}">
+    <meta name="twitter:title" content="${esc(page.title)}">
+    <meta name="twitter:description" content="${esc(page.description)}">
     <meta name="twitter:image" content="${share}">
     <meta name="theme-color" content="${face.theme[0]}" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="${face.theme[1]}" media="(prefers-color-scheme: dark)">
@@ -77,7 +76,7 @@ export function head(page: Page, face: Face): string {
     <link rel="manifest" href="${r}site.webmanifest" vite-ignore>
     <link rel="stylesheet" href="${r}face.css" vite-ignore>
     ${page.labels.map(l => `<script type="application/ld+json">${JSON.stringify(l).replace(/</g, '\\u003c')}</script>`).join('\n    ')}
-    <script>${EXPIRY_SCRIPT}</script>`;
+    <script>${expiryScript(page.place && placeFallback(page.place.name))}</script>`;
 }
 
 /** The planner's own script, for the pages that hold it. Vite puts the built file's name in. */
