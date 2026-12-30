@@ -5,6 +5,7 @@
  * In August 2027 the Sun is high, so mostly tall buildings close by still matter.
  */
 
+import type { Frame } from './eclipse.ts';
 import { preloadTiles, sampleElevation } from './dem.ts';
 
 const EARTH_RADIUS = 6371000;
@@ -185,9 +186,17 @@ export function horizonAt(profile: HorizonProfile, azimuth: number): number {
   return samples[i].altitude + (samples[i + 1].altitude - samples[i].altitude) * t;
 }
 
-/** How far above the local skyline the Sun sits, in degrees. Negative = hidden. */
+/** Degrees from the skyline to the centre of the Sun. */
 export function clearance(profile: HorizonProfile, azimuth: number, altitude: number): number {
   return altitude - horizonAt(profile, azimuth);
+}
+
+/** A skyline below the upper rim leaves some of the disc in view, even at sunrise. */
+export function sunView(profile: HorizonProfile | null, { sun, obscuration }: Frame) {
+  const degrees = profile ? clearance(profile, sun.azimuth, sun.altitude) : sun.altitude;
+  const hidden = degrees + sun.angularRadius <= 0;
+  const word = hidden ? 'blocked' : degrees > 3 ? 'clear' : 'marginal';
+  return { degrees, hidden, word, cutsDisc: !hidden && degrees < sun.angularRadius, covered: hidden ? 0 : obscuration };
 }
 
 /**

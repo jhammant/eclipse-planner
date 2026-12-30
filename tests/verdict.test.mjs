@@ -1,6 +1,6 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { circumstances, current, kmInside, observerAt } from '../src/eclipse.ts';
+import { circumstances, coverage, current, kmInside, observerAt } from '../src/eclipse.ts';
 import { destination } from '../src/horizon.ts';
 import { nasa } from './nasa.mjs';
 import { asked, openPage, services } from './page.mjs';
@@ -198,7 +198,7 @@ test('a queued screen change cannot repaint a newer rough link', async () => {
   await slider.fire('input');
   await slider.fire('input');
 
-  page.open('#lat=27.1&lng=32.65&accuracy=200');
+  page.open('#lat=27.1&lng=32.65&accuracy=201');
   await finished();
   page.paint();
 
@@ -364,7 +364,8 @@ test('a rough fix gives a range throughout the page and a precise one keeps its 
   const range = /between 1 minute 30 seconds and 4 minutes 30 seconds, depending on where you stand/;
   assert.match(visible(page.report()), range);
   if (page.answer().includes('class="moments"')) assert.match(visible(page.answer()), range);
-  assert.doesNotMatch(page.texts().map(visible).join(' '), /3 min 10 s|3 minutes 10 seconds|3:10 of darkness/);
+  assert.match(visible(page.report()), /about 3 min 10 s at the centre/);
+  assert.doesNotMatch(visible(page.report()), /\d\d:\d\d:\d\d/);
 
   await locate(27.1, 20);
   assert.match(visible(page.report()), /Total for about 3 min 10 s/);
@@ -383,15 +384,27 @@ test('the sunset answer ends at the best visible moment in Singapore', async () 
 });
 
 test('a rough fix near either edge gives a range even below a kilometre', async () => {
-  for (const metres of [101, 200, 500, 999]) {
+  for (const metres of [201, 500, 999]) {
     await locate(27.1, metres);
     assert.match(visible(page.report()), /between 2 minutes 30 seconds and 3 minutes 30 seconds/);
-    assert.doesNotMatch(visible(page.report() + page.answer()), /\d\d:\d\d:\d\d|3 min 10 s/);
+    assert.doesNotMatch(visible(page.report() + page.answer()), /\d\d:\d\d:\d\d/);
   }
 
+  // Across this 200 m circle the duration varies by 5.12 seconds before allowances.
+  page.open('#lat=35.98348&lng=8.857&accuracy=200');
+  await finished();
+  assert.match(visible(page.report()), /depending on where you stand.*about 1 min 13 s at the centre/);
+});
+
+test('small fixes with a spread under five seconds keep their centre figures', async () => {
+  for (const metres of [101, 150, 200]) {
+    await locate(27.1, metres);
+    assert.match(visible(page.report()), /3 min 10 s from about 13:01:20/);
+    assert.doesNotMatch(visible(page.report()), /depending on where you stand|No buildings mapped/);
+  }
   page.open('#lat=34.531&lng=2.518&accuracy=150');
   await finished();
-  assert.match(visible(page.report()), /between 1 minute and 2 minutes 30 seconds.*35 seconds shorter/);
+  assert.match(visible(page.report()), /2 min 3 s from about 09:56:54.*35 seconds shorter/);
 });
 
 test('the displayed range includes the short totality between two compass bearings', async () => {
@@ -540,4 +553,69 @@ test('a point member without a role is not a wall', async () => {
   const buildings = await fetchBuildings(1, 2);
 
   assert.equal(buildings?.length, 1);
+});
+
+for (const [when, lat, lng] of [['sunrise', 25, -50], ['sunset', 1.35, 103.82]]) {
+  test('the visible rim at ' + when + ' counts towards the best percentage after buildings load', async () => {
+    const c = circumstances(observerAt(lat, lng, 0));
+
+    await page.go(lat, lng);
+
+    const report = visible(page.report());
+    assert.ok(report.includes('up to ' + coverage(c.peakObscuration) + ' covered'), report);
+    assert.doesNotMatch(report, /blocked|Hidden at maximum/);
+    assert.doesNotMatch(page.label(), /hidden/);
+  });
+}
+
+test('a screen cutting the centre leaves the upper rim visible throughout the building check', async () => {
+  const reply = Promise.withResolvers();
+  services['overpass-api.de'] = () => reply.promise;
+  page.open('#lat=36.04&lng=-5.61&nh=9.481&nd=10');
+  await page.until(() => /Still checking/.test(page.report()), 'pending');
+  const pending = visible(page.report());
+
+  reply.resolve(Response.json({ elements: [] }));
+  await finished();
+
+  assert.match(pending, /View not confirmed.*Maximum [^°]+° [^°]+° E Unknown/);
+  assert.match(visible(page.report()), /Maximum [^°]+° [^°]+° E -0.1° marginal/);
+  assert.doesNotMatch(page.report(), /Hidden at maximum|Clear at maximum/);
+  assert.doesNotMatch(page.label(), /hidden/);
+});
+
+test('a fully hidden maximum still counts a visible rim later in totality', async () => {
+  page.open('#lat=36.05&lng=-5.61&nh=9.566&nd=10');
+  await finished();
+  assert.match(visible(page.report()), /Hidden at maximum.*up to 100.0% covered.*Maximum .*blocked/);
+  assert.match(page.label(), /hidden/);
+});
+
+test('rough answers name the rounding and the estimates in the report and calendar', async t => {
+  const downloads = t.mock.method(URL, 'createObjectURL', () => 'blob:test');
+  page.open('#lat=27.1&lng=32.65&accuracy=12000');
+  await finished();
+  await page.press('#face-answer', { calendar: '' });
+  const file = (await downloads.mock.calls.at(-1).arguments[0].text()).replace(/\r\n /g, '');
+  for (const words of [visible(page.report()), file]) {
+    assert.match(words, /about 3 min 10 s at the centre/);
+    assert.match(words, /Times are estimates/);
+    assert.match(words, /rounded outwards.*half minute/);
+    assert.match(words, /nearest minute.*rounded down/);
+  }
+});
+
+test('a rough partial keeps the estimate warning', async () => {
+  page.open('#lat=51.5&lng=-0.12&accuracy=500');
+  await finished();
+  assert.match(visible(page.report()), /Times are estimates.*nearest minute/);
+});
+
+test('a rough countdown stops at minutes even just before first contact', async () => {
+  const c = circumstances(observerAt(51.5, -0.12, 0));
+  page.open('#lat=51.5&lng=-0.12&accuracy=500');
+  await finished();
+  const status = page.status(+c.partialBegin.time - 24000);
+  assert.match(status, /minute/);
+  assert.doesNotMatch(status, /second/);
 });

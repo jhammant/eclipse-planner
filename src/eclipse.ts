@@ -5,7 +5,7 @@
  */
 
 import * as Astronomy from 'astronomy-engine';
-import { destination } from './horizon.ts';
+import { destination, sunView } from './horizon.ts';
 import limits from './limits.json' with { type: 'json' };
 
 /** [lat, lng] where the northern and southern limits of totality are at one moment. */
@@ -148,7 +148,7 @@ function frameAt(time: Date, observer: Astronomy.Observer): Frame {
 }
 
 /** Contact times and peak obscuration for a location. */
-export function circumstances(observer: Astronomy.Observer, event = current, accuracyM = 0, area = false): Circumstances | null {
+export function circumstances(observer: Astronomy.Observer, event = current, accuracyM = 0, unlistedArea = false): Circumstances | null {
   const ev = Astronomy.SearchLocalSolarEclipse(new Date(event.date), observer);
   // The search returns the next *local* eclipse, possibly years later.
   if (Math.abs(+ev.peak.time.date - +event.greatest) > 12 * 3600_000) return null;
@@ -180,12 +180,21 @@ export function circumstances(observer: Astronomy.Observer, event = current, acc
   const tooLong = !totalSeconds ? 0 : inside === null || inside.south < NEAR_EDGE_KM ? 35 : 10;
   const nearEdge = nearest === null ? totalSeconds > 0 : Math.abs(nearest) < NEAR_EDGE_KM;
   const margin = nearEdge ? 30 : 15;
-  const radius = area || accuracyM > MAX_SKYLINE_ERROR_M ? accuracyM : 0;
+  const radius = unlistedArea || accuracyM > MAX_SKYLINE_ERROR_M ? accuracyM : 0;
   let edge = onEdge(event, nearest, totalSeconds, radius);
+  const rough = radius > 200;
   let totalRange: Circumstances['totalRange'] = null;
   if (!edge && totalBegin && totalEnd && totalSeconds > 0 && radius > 0) {
-    totalRange = durationRange(observer, event, radius, totalSeconds, tooLong);
-    if (!totalRange) edge = true;
+    const range = durationRange(observer, event, radius, totalSeconds, tooLong);
+    if (!range) edge = true;
+    // Measure the spread across the ground before adding the model allowances.
+    else if (rough || range.longest - range.shortest >= 5) {
+      totalRange = {
+        ...range,
+        shortest: Math.max(0, range.shortest - range.tooLong),
+        longest: range.longest + range.tooShort,
+      };
+    }
   }
 
   // Use the same lunar limb as the contact calculation. A very deep
@@ -201,7 +210,7 @@ export function circumstances(observer: Astronomy.Observer, event = current, acc
     totalRange,
     kind: totalSeconds || ev.kind !== 'total' ? String(ev.kind) : 'partial',
     edge,
-    minuteTimes: radius > 0 || (area && nearEdge),
+    minuteTimes: rough || !!totalRange || (unlistedArea && !radius && nearEdge),
     margin,
     tooLong,
     sunrise: partialBegin !== first,
@@ -217,7 +226,7 @@ export function circumstances(observer: Astronomy.Observer, event = current, acc
 /** Check the centre and rim, then narrow in on the extremes between compass points. */
 function durationRange(
   observer: Astronomy.Observer, event: Eclipse, radius: number, seconds: number, tooLong: number,
-): Circumstances['totalRange'] {
+) {
   let shortest = seconds;
   let longest = seconds;
   let shortBearing = 0;
@@ -247,8 +256,7 @@ function durationRange(
       if (!sample(bearing - delta) || !sample(bearing + delta)) return null;
     }
   }
-  const tooShort = 10;
-  return { shortest: Math.max(0, shortest - tooLong), longest: longest + tooShort, tooLong, tooShort };
+  return { shortest, longest, tooLong, tooShort: 10 };
 }
 
 /** Shows as ">99.9%", and the picture keeps a bright rim. */
@@ -264,8 +272,8 @@ function capFor({ totalSeconds, edge }: Pick<Circumstances, 'totalSeconds' | 'ed
 }
 
 /** Some of the disc is above a flat horizon, the way sunrise and sunset are defined. */
-function isUp({ sun }: Frame): boolean {
-  return sun.altitude + sun.angularRadius > 0;
+function isUp(frame: Frame): boolean {
+  return !sunView(null, frame).hidden;
 }
 
 /** The first moment the Sun is up, going from one moment towards another. Null if it never is. */

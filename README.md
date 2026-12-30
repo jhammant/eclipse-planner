@@ -71,8 +71,11 @@ get a precise location from your device.
   groups results with the same identity or street address in a shared country and
   time zone. It also drops identical results without an ID (`src/hits.ts`).
 - **Town centres.** The towns on our list use the same sea-level times as their
-  own pages. Within 50 km of a path limit, a town search without known bounds
-  shows the centre times to the minute and leaves the duration for a pin.
+  own pages. A name with its country, such as Málaga, Spain, also selects
+  the listed town. Sharing a listed town opens its page. Within 50 km of a
+  path limit, a town with totality carries a warning about shorter views nearby.
+  An unlisted area without known bounds near the limit shows centre times
+  to the minute and leaves the duration for a pin.
   Choose **Check your exact spot** and move the pin to check hills
   and buildings. The distance to the furthest corner of a search result's bounding
   box gives its radius. The planner treats a result as an area if its radius exceeds
@@ -83,8 +86,10 @@ get a precise location from your device.
   late answer from the browser about your location never replaces a newer question.
 - **Location accuracy.** With more than 100 m of uncertainty the planner skips the
   skyline check and widens the margin around the path. Where totality is still
-  certain, a bounded search area or rough device location gets a duration range
-  and centre times to the minute. The planner checks the centre and 16 points
+  certain, a location accurate to 200 m or better keeps times to the second
+  if the longest and shortest durations differ by less than five seconds.
+  Otherwise the centre estimate appears beside a range, with clock times and
+  the countdown to the minute. The planner checks the centre and 16 points
   around the circle, then samples more closely near the shortest and longest estimates.
   It subtracts the largest local allowance (10 or 35 seconds) from the
   shortest estimate and adds 10 seconds to the longest, then rounds both ends
@@ -93,8 +98,9 @@ get a precise location from your device.
   height tiles don't come, the page says it couldn't check the hills. "All" and "nowhere"
   are said only when every square was checked. A building service that reports an error with
   status 200 has failed. An outline that cannot be closed also leaves the view
-  unconfirmed. While buildings are unknown, a blocked verdict requires the
-  whole Sun to be below the skyline, including its upper rim at sunrise or sunset.
+  unconfirmed. Before and after the building check, the Sun counts as hidden only
+  when the skyline covers the upper rim too. A visible rim counts towards the
+  greatest coverage a viewer may see.
   Each spot waits only for its own height tiles. The times and the forecast don't wait for these checks.
 
 Who gets what:

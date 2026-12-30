@@ -54,7 +54,7 @@ export function statusAt(now: Date, circ: Circumstances, frames: Frame[], zone: 
     const gap = begin.getTime() - t;
     return {
       phase: 'before',
-      headline: `Starts in ${humanGap(gap)}`,
+      headline: circ.minuteTimes && gap < 60_000 ? 'Starts in less than a minute' : `Starts in ${humanGap(gap)}`,
       detail: (circ.sunrise
         ? `The Sun rises at ${formatTime(begin)} with the eclipse under way`
         : `First bite out of the Sun at about ${formatTime(begin)}`) +

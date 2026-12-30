@@ -389,7 +389,7 @@ test('each face draws the answer in its own way, from the same figures', () => {
   assert.match(built.c.html[tarifa], /class="street is-night"/);
   assert.match(built.c.html[london], /class="street is-day"/);
   for (const id of ['plain', 'a', 'b', 'c']) {
-    assert.ok(built[id].html[tarifa].includes('Total in Tarifa for about 4 min 41 s, from about 10:44:59 CEST.'), id);
+    assert.ok(built[id].html[tarifa].includes('Total for about 4 min 41 s from about 10:44:59 CEST at the centre of Tarifa. Mid-eclipse at about 10:47 CEST.'), id);
   }
 });
 

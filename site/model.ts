@@ -43,7 +43,7 @@ function build(p: Place, inUK: boolean, totals: { place: Place; answer: Answer }
   const observer = observerAt(p.lat, p.lng, 0);
   const c = circumstances(observer);
   if (!c) throw new Error('No eclipse at ' + p.name);
-  const answer = answerFrom(c, p.zone, p.name, timeline(c, observer, 4));
+  const answer = answerFrom(c, p.zone, p.name, timeline(c, observer, 4), p.name);
   const slug = slugOf(p.name);
   const best = answer.kind === 'total' || inUK ? null
     : totals.map(t => ({ place: t.place, km: km(p, t.place), length: t.answer.length, compass: bearing(p, t.place) })).sort((a, b) => a.km - b.km)[0];

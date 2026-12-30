@@ -17,11 +17,12 @@ const edges = [
   ['at sea where the path ends at sunset', -13.5, 91],
 ];
 
-test('a pin outside the limits with the maximum hidden is not promised 100%', async () => {
+test('a visible rim outside the limits is not promised 100%', async () => {
   await page.go(34.373, 3.812);
   await page.obstruct(5, 3);
 
   assert.match(page.report(), /you may miss totality/);
+  assert.match(page.report(), /Part of the Sun is in view at maximum/);
   assert.match(page.report(), /You may still see up to >99\.9% covered/);
   assert.doesNotMatch(page.report(), /100/);
 });
@@ -263,7 +264,8 @@ test('sharing a rough fix at town coordinates keeps the range and radius', { ski
   assert.ok(data.text.includes(answer));
   assert.match(data.url, /accuracy=12000/);
   assert.ok(file.includes('SUMMARY:' + answer));
-  assert.doesNotMatch(data.text + file + visible(figure), /6 min 25 s|6:25|6 minutes 25 seconds/);
+  for (const words of [data.text, file]) assert.match(words, /about 6 min 25 s at the centre/);
+  assert.doesNotMatch(visible(figure), /6 min 25 s|6:25|6 minutes 25 seconds/);
 });
 
 test('a pin in Yemen keeps its travel advice in the calendar', { skip: !colander }, async t => {

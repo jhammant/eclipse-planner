@@ -13,7 +13,7 @@
 
 import type { Frame } from './eclipse';
 import { compassPoint } from './eclipse';
-import { horizonAt, type HorizonProfile } from './horizon';
+import { horizonAt, sunView, type HorizonProfile } from './horizon';
 
 export interface SkyViewOptions {
   centerAzimuth: number;
@@ -337,9 +337,7 @@ function paintHiddenSun(
   profile: HorizonProfile | null,
   frame: Frame,
 ) {
-  if (!profile) return;
-  const skyline = horizonAt(profile, frame.sun.azimuth);
-  if (frame.sun.altitude + frame.sun.angularRadius > skyline) return;
+  if (!sunView(profile, frame).hidden) return;
 
   const cx = proj.toX(frame.sun.azimuth);
   const cy = proj.toY(frame.sun.altitude);
@@ -403,7 +401,7 @@ function paintMagnifier(
   // in. The Moon simply clips at the rim, exactly as it would in a real loupe.
   const scale = (radius - 10) / (Math.max(0.05, sun.angularRadius) * 1.5);
 
-  const hidden = profile ? sun.altitude + sun.angularRadius <= horizonAt(profile, sun.azimuth) : false;
+  const { hidden } = sunView(profile, frame);
   const dim = brightness(frame.obscuration);
   const warmth = sunsetness(sun.altitude);
   // The patch of sky immediately around the Sun: low in the gradient, hence the

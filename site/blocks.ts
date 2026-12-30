@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { duration, formatTime } from '../src/eclipse.ts';
-import { estimate, lengthMargin, longLength, plainAnswer, toMinute, type Answer, type Contact } from './answer.ts';
+import { estimate, lengthMargin, longLength, plainAnswer, townPeak, toMinute, type Answer, type Contact } from './answer.ts';
 import { calendar, calendarAdvice, type CalendarEvent } from './calendar.ts';
 import { counter } from './counter.ts';
 import { eyeRule, eyeWords, NASA_SAFETY } from './eyes.ts';
@@ -150,9 +150,10 @@ function dayEvent(p: PlaceData): CalendarEvent {
   const lines = [
     eyeWords(a.dark),
     `Glasses marked ISO 12312-2. NASA on watching safely: ${NASA_SAFETY}`,
-    `Local time in ${p.name} (${a.zoneName}). For the town centre at sea level. ${estimate(a)}`,
+    `Local time at the centre of ${p.name} (${a.zoneName}), at sea level. ${estimate(a)}`,
     `The Moon first touches the Sun: ${zoned(a.first, a)}.`,
     a.kind === 'total' ? `Totality: about ${zoned(a.second, a)} to ${zoned(a.third, a)}, about ${a.length}.` : `Most covered: ${a.maxClock} ${a.zoneName}, ${a.covered} of the Sun.`,
+    a.dark ? townPeak(a) : '',
     a.kind === 'edge' ? 'This spot is too close to the edge of the path to promise totality.' : '',
     `Over: ${zoned(a.last, a)}.`,
     calendarAdvice(p.country),
@@ -183,12 +184,12 @@ function beforeEvents(p: PlaceData): CalendarEvent[] {
   const first = { uid: `eclipse-2027-decide-${p.slug}@eclipse.hammantlabs.com`, start: DECIDE_BY };
   if (p.inUK) return [{
     ...first, summary: `Choose where to watch the eclipse in ${p.name}`,
-    description: `We suggest choosing a spot six months before the eclipse. Move this reminder if you like.\n${pageUrl(p)}`,
+    description: `${plainAnswer(p.answer)}\nWe suggest choosing a spot six months before the eclipse. Move this reminder if you like.\n${pageUrl(p)}`,
   }, ...later];
   const a = p.answer;
   const fcdo = advice(p.country)!;
-  const why = a.kind === 'total' ? `You looked at ${p.name}, which gets about ${a.length} of totality. ${lengthMargin(a)}`
-    : `${p.name} is not promised totality.${p.nearest ? ` ${p.nearest.place.name}, ${Math.round(p.nearest.km / 10) * 10} km to the ${p.nearest.compass}, gets about ${p.nearest.length}.` : ''}`;
+  const why = a.kind === 'total' ? `${plainAnswer(a)} ${lengthMargin(a)}`
+    : `${plainAnswer(a)}${p.nearest ? ` ${p.nearest.place.name}, ${Math.round(p.nearest.km / 10) * 10} km to the ${p.nearest.compass}, gets about ${p.nearest.length}.` : ''}`;
   return [{
     ...first, summary: DECIDE,
     description: [`Read the Foreign Office’s advice for ${p.country} first: ${fcdo.url}`, why,

@@ -10,6 +10,7 @@ import { findPlace, places } from '../src/places.ts';
 import { visible } from './read.mjs';
 
 const usual = { ...services };
+const unfold = file => file.replace(/\r\n /g, '').replaceAll('\\,', ',');
 const page = await openPage();
 // The working draft has no answer of its own beside the planner's.
 const plain = /Will I see the eclipse\?<\/h1>/.test(readFileSync('dist/index.html', 'utf8'));
@@ -471,16 +472,23 @@ test('the rule about eyes stands beside a total answer, and the stricter one bes
     assert.match(visible(page.answer()), /^There was a Foreign Office warning here when we last looked\. Read its page for Libya/);
 });
 
-test('listed towns use their page times to the minute near the edge without asking for heights or buildings', async () => {
-  for (const { name, answer } of site().all) {
+test('listed towns use all their page times without asking for heights or buildings', async () => {
+  for (const { name, answer, path, slug } of site().all) {
     await page.town(name);
     if (!page.report()) await page.choose(0);
     await done();
     assert.match(page.report(), /Check your exact spot/, name);
     for (const contact of [answer.first, answer.second, answer.third, answer.last]) {
-      if (contact) assert.ok(page.report().includes(answer.margin === 30 ? contact.clock.slice(0, 5) : contact.clock), name + ' ' + contact.clock);
+      if (contact) assert.ok(page.report().includes(contact.clock), name + ' ' + contact.clock);
     }
-    if (answer.margin === 30) assert.doesNotMatch(said(), /\d\d:\d\d:\d\d/, name);
+    const html = readFileSync('dist/' + path, 'utf8');
+    const printed = visible(html.match(/data-answer>([\s\S]*?)<\/p>/)[1]);
+    const planning = unfold(readFileSync('dist/calendar/' + slug + '-before.ics', 'utf8'));
+    assert.ok(visible(page.report()).includes(printed), name);
+    assert.ok(planning.includes(printed), name);
+    assert.ok(page.report().includes('at the centre of ' + name), name);
+    assert.ok(page.report().includes(answer.maxClock + ' ' + answer.zoneName), name);
+    if (answer.dark) assert.ok(page.report().includes(answer.length), name);
   }
   assert.ok(!asked.some(url => /terrarium|overpass/.test(url)));
 });
@@ -560,23 +568,88 @@ test('repeated town taps supersede a pending spot and its local clock', async ()
   await new Promise(resolve => setImmediate(resolve));
 
   assert.match(said(), /Málaga.*Check your exact spot/);
-  assert.doesNotMatch(said(), /\d\d:\d\d:\d\d|27\.1000/);
+  assert.match(said(), /1 min 50 s.*10:48:02/);
+  assert.doesNotMatch(said(), /27\.1000/);
 });
 
-test('a shared near-edge town reopens the same minute estimates', async t => {
+const edgeNote = 'The edge of the shadow is close: a few miles away it can be much shorter.';
+
+for (const { name, slug, path, answer } of site().all.filter(p => p.answer.dark)) {
+  test(name + ' has the same answer on its page, in the planner and when shared', async t => {
+    const shared = t.mock.method(navigator, 'share', async () => {});
+    const html = readFileSync('dist/' + path, 'utf8');
+    const printed = visible(html.match(/data-answer>([\s\S]*?)<\/p>/)[1]);
+
+    await page.town(name);
+    if (page.choices().length) await page.choose(0);
+    await done();
+    const link = page.address();
+    await page.share();
+    const { url, text } = shared.mock.calls[0].arguments[0];
+    const first = page.answer().match(/data-answer>([\s\S]*?)<\/p>/);
+    page.open(link);
+    await done();
+
+    assert.equal(url, 'https://planner.test/' + path);
+    for (const words of [printed, text, visible(page.report()), ...(first ? [visible(first[1])] : [])]) {
+      for (const fact of ['at the centre of ' + name, answer.length, answer.second.clock, 'Mid-eclipse at about ' + answer.maxClock]) {
+        assert.ok(words.includes(fact), fact + ' in ' + words);
+      }
+      assert.equal(words.includes(edgeNote), answer.margin === 30);
+      assert.doesNotMatch(words, /depending on where you stand/);
+    }
+    if (page.answer().includes('class="figure"')) assert.ok(visible(page.answer()).includes(answer.length + ' of darkness'));
+  });
+
+  test(name + ' keeps the centre figures in the calendar downloads', async t => {
+    const downloads = t.mock.method(URL, 'createObjectURL', () => 'blob:test');
+    const saved = unfold(readFileSync('dist/calendar/' + slug + '.ics', 'utf8'));
+    const planning = unfold(readFileSync('dist/calendar/' + slug + '-before.ics', 'utf8'));
+
+    await page.search(name);
+    if (page.choices().length) await page.choose(0);
+    await done();
+    await page.press('#face-answer', { calendar: '' });
+    const live = unfold(await downloads.mock.calls.at(-1).arguments[0].text());
+
+    for (const file of [saved, live, planning]) {
+      for (const fact of ['at the centre of ' + name, answer.length, answer.second.clock, answer.maxClock]) {
+        assert.ok(file.includes(fact), fact);
+      }
+      assert.equal(file.includes(edgeNote), answer.margin === 30);
+    }
+    for (const line of saved.match(/^(?:UID|DTSTART|DTEND):.+$/gm)) assert.ok(live.includes(line), line);
+    for (const contact of [answer.first, answer.third, answer.last]) {
+      assert.ok(live.includes(contact.clock) && saved.includes(contact.clock));
+    }
+  });
+}
+
+test('a matching country selects the listed town locally, leaving foreign namesakes alone', async () => {
+  for (const query of ['Málaga, Spain', '  MALAGA , spain ', 'Cadiz, Spain', "Sana'a, Yemen"]) {
+    await page.search(query);
+    assert.match(page.report(), /Check your exact spot/);
+    assert.deepEqual(page.choices(), []);
+  }
+  assert.ok(!asked.some(url => url.includes('nominatim')));
+  assert.equal(findPlace('Cádiz, Philippines'), undefined);
+  assert.equal(findPlace('Málaga, Spain, Other'), undefined);
+});
+
+test('a bounded postcode keeps precise times without turning into a town link', async t => {
   const shared = t.mock.method(navigator, 'share', async () => {});
-  await page.town('Málaga');
+  services['nominatim.openstreetmap.org'] = () => Response.json([{
+    ...area, lat: '36.7213', lon: '-4.4214', type: 'postcode',
+    boundingbox: ['36.7212', '36.7214', '-4.4215', '-4.4213'],
+  }]);
+
+  await page.search('Sample postcode');
   await done();
   await page.share();
-  const { url, text } = shared.mock.calls[0].arguments[0];
-  assert.doesNotMatch(text, /\d\d:\d\d:\d\d/);
-  const { hash } = new URL(url);
-  assert.match(hash, /area=1/);
 
-  page.open(hash);
-  await done();
-  assert.match(said(), /Málaga.*Check your exact spot/);
-  assert.doesNotMatch(said(), /\d\d:\d\d:\d\d/);
+  assert.match(visible(page.report()), /1 min 50 s from about 10:48:02/);
+  assert.match(shared.mock.calls[0].arguments[0].url, /area=1&accuracy=15/);
+  assert.doesNotMatch(page.report(), /No buildings mapped|depending on where you stand/);
 });
 
 test('only the latest location callback counts, even when each arrives twice', async t => {
@@ -584,7 +657,7 @@ test('only the latest location callback counts, even when each arrives twice', a
   t.mock.method(navigator.geolocation, 'getCurrentPosition', (found, refused) => requests.push({ found, refused }));
   await Promise.all([page.locate(), page.locate()]);
   const [old, latest] = requests;
-  const fix = { coords: { latitude: 27.1, longitude: 32.65, accuracy: 200 } };
+  const fix = { coords: { latitude: 27.1, longitude: 32.65, accuracy: 201 } };
   latest.found(fix);
   latest.found(fix);
   await done();
@@ -595,7 +668,7 @@ test('only the latest location callback counts, even when each arrives twice', a
     old.refused();
   }
   assert.equal(said(), answer);
-  assert.match(page.address(), /accuracy=200/);
+  assert.match(page.address(), /accuracy=201/);
   assert.ok(!asked.some(url => /terrarium|overpass/.test(url)));
 });
 
@@ -606,7 +679,7 @@ test('repeated links and status ticks ignore a late forecast for an earlier spot
   page.open('#lat=1.35&lng=103.82&area=1');
   await done();
   services[service] = usual[service];
-  const link = '#lat=27.1&lng=32.65&accuracy=200';
+  const link = '#lat=27.1&lng=32.65&accuracy=201';
   page.open(link);
   page.open(link);
   await page.until(() => page.report().includes('<td>40%</td>'), 'the new forecast');

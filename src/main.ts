@@ -4,7 +4,7 @@ import { findPlace, places, uk, type Place } from './places';
 import { namesakes } from './namesakes';
 import './tool.css';
 import { clearAnswer, showAnswer } from '@face/client.ts';
-import { answerFrom, estimate, plainAnswer, rangeLength, slugOf, type Answer } from '../site/answer.ts';
+import { answerFrom, estimate, plainAnswer, rangeSummary, slugOf, type Answer } from '../site/answer.ts';
 import { spotCalendar } from '../site/calendar.ts';
 import { travelTo, travelWarning } from '../site/facts.ts';
 import { eyeRule } from '../site/eyes.ts';
@@ -40,7 +40,7 @@ import {
   type Frame,
 } from './eclipse';
 import {
-  clearance,
+  sunView,
   computeHorizon,
   destination,
   nearFieldAltitude,
@@ -150,7 +150,8 @@ function tellFace(c: Circumstances | null) {
   if (!faceEl || event !== current) return;
   const name = escapeText(state.label ? shortName(state.label) : spotName());
   const town = townAt(state.lat, state.lng);
-  displayed = c && answerFrom(c, state.zone, name, state.frames);
+  const centre = state.area && !state.accuracyM ? town?.name : undefined;
+  displayed = c && answerFrom(c, state.zone, name, state.frames, centre);
   showAnswer(faceEl, displayed, town,
     town ? { before: travelWarning(town.name), after: '' } : travelTo(state.country));
 }
@@ -494,7 +495,9 @@ async function update(lat: number, lng: number, label = '', { near, area = false
   (map?.getSource('sightline') as GeoJSONSource | undefined)?.setData(emptyFC());
   writeHash(lat, lng);
 
-  const rough = circumstances(observerAt(lat, lng, 0), event, accuracyM, area);
+  // A bounded fix keeps its radius even if its centre happens to be a listed town.
+  const unlistedArea = area && (!town || accuracyM > 0);
+  const rough = circumstances(observerAt(lat, lng, 0), event, accuracyM, unlistedArea);
   if (!rough) {
     finderWhenEmpty = 'none';
     reportEl.innerHTML = whereamiHtml() + `<p>No solar eclipse is visible here on ${event.name}.</p>`;
@@ -634,23 +637,11 @@ async function update(lat: number, lng: number, label = '', { near, area = false
 
 // ---------------------------------------------------------------- report
 
-function clearanceClass(deg: number): string {
-  if (deg > 3) return 'ok';
-  if (deg > 0) return 'marginal';
-  return 'blocked';
-}
-
-function clearanceWord(deg: number): string {
-  if (deg > 3) return 'clear';
-  if (deg > 0) return 'marginal';
-  return 'blocked';
-}
-
 function contactRow(label: string, frame: Frame | null, profile: HorizonProfile | null): string {
   if (!frame) return '';
-  const cl = profile ? clearance(profile, frame.sun.azimuth, frame.sun.altitude) : 0;
+  const { degrees: cl, hidden, word } = sunView(profile, frame);
   const unknown = !profile || state.buildings === 'inside' ||
-    (cl + frame.sun.angularRadius > 0 && typeof state.buildings !== 'number');
+    (!hidden && typeof state.buildings !== 'number');
   const time = state.circ?.minuteTimes && frame === state.circ.peak
     ? peakTime(state.circ, state.zone)
     : clock(frame.time, state.zone, !state.circ?.minuteTimes);
@@ -661,7 +652,7 @@ function contactRow(label: string, frame: Frame | null, profile: HorizonProfile 
       <td>${frame.sun.altitude.toFixed(1)}°</td>
       <td>${frame.sun.azimuth.toFixed(0)}° ${compassPoint(frame.sun.azimuth)}</td>
       ${unknown ? '<td>Unknown</td>' :
-        `<td class="${clearanceClass(cl)}">${cl > 0 ? '+' : ''}${cl.toFixed(1)}° ${clearanceWord(cl)}</td>`}
+        `<td class="${word === 'clear' ? 'ok' : word}">${cl > 0 ? '+' : ''}${cl.toFixed(1)}° ${word}</td>`}
     </tr>`;
 }
 
@@ -709,13 +700,14 @@ function summary(c: Circumstances) {
   const view = c.edge
     ? `${edge} Most covered at about ${peakTime(c, state.zone)}`
     : c.totalRange
-    ? `Total for ${rangeLength(c.totalRange)}. Mid-eclipse at about ${peakTime(c, state.zone)}`
+    ? `Total ${rangeSummary(c.totalRange, c.totalSeconds)} Mid-eclipse at about ${peakTime(c, state.zone)}`
     : c.totalBegin && c.minuteTimes
     ? `Total at the centre. Mid-eclipse at about ${peakTime(c, state.zone)}`
     : c.totalBegin
     ? `Total for about ${duration(c.totalSeconds)} from about ${clock(c.totalBegin.time, state.zone, true)}`
     : `Partial: ${coverage(c.peakObscuration)} covered at about ${c.peakAt ? `${c.peakAt}, ` : ''}${peakTime(c, state.zone)}`;
-  return `${whereamiHtml()}<strong>${view} ${zoneName(state.zone, main)}</strong>
+  const answer = displayed?.townCentre ? plainAnswer(displayed) : `${view} ${zoneName(state.zone, main)}`;
+  return `${whereamiHtml()}<strong>${answer}</strong>
     ${c.edge && !roughLocation ? '<p>This spot is outside NASA’s limits for totality or within 3 km of them. Further into the path is surer.</p>' : ''}
     ${state.otherZone ? `<p>Clocks change at a border about a kilometre from here. On the other side this is
       ${clock(main, state.otherZone)} ${zoneName(state.otherZone, main)}. Check which side you’ll be on.</p>` : ''}
@@ -778,7 +770,8 @@ function renderReport() {
         The picture assumes an open view. <button type="button" data-retry>Try again</button></p>` + forecastHtml();
     return;
   }
-  const peakClear = clearance(profile, circ.peak.sun.azimuth, circ.peak.sun.altitude);
+  const peak = sunView(profile, { ...circ.peak, obscuration: circ.peakObscuration });
+  const { degrees: peakClear, hidden } = peak;
   const blocker = obstructionAt(profile, circ.peak.sun.azimuth);
   const blockerWord =
     blocker?.source === 'assumed'
@@ -794,16 +787,14 @@ function renderReport() {
   // Scan the whole event, not just maximum: a spot can be wide open at first
   // contact and lost behind a roof well before the deepest point.
   const buildingsKnown = typeof buildings === 'number';
-  // At sunrise or sunset the centre can be below a flat horizon while the upper rim is up.
-  // Without buildings we can rule out a view only if the whole disc is hidden.
-  const visible = state.frames.map(
-    (f) => clearance(profile, f.sun.azimuth, f.sun.altitude) + (buildingsKnown ? 0 : f.sun.angularRadius) > 0,
-  );
-  const firstVis = visible.indexOf(true);
-  const lastVis = visible.lastIndexOf(true);
-  const bestVis = firstVis < 0
-    ? 0
-    : Math.max(...state.frames.filter((_, i) => visible[i]).map((f) => f.obscuration));
+  // The exact maximum can fall between two steps on the slider.
+  let bestVis = peak.covered;
+  let lastVis = -1;
+  state.frames.forEach((frame, i) => {
+    const view = sunView(profile, frame);
+    if (!view.hidden) lastVis = i;
+    bestVis = Math.max(bestVis, view.covered);
+  });
   const minutesBetween = (a: Date, b: Date) => Math.round(Math.abs(+b - +a) / 60000);
 
   if (state.buildings === 'inside') {
@@ -811,19 +802,22 @@ function renderReport() {
     headline = 'Move the pin outside';
     detail = `This pin is inside a building, so we can't tell what sky it sees. Drag it to the
       garden, balcony, street or field where you'll actually be standing.`;
-  } else if (firstVis < 0) {
+  } else if (hidden && lastVis < 0) {
     tone = 'bad';
     headline = 'No — not from here';
     detail = `The Sun stays behind ${blockerWord}${
       blocker ? ` about ${Math.round(blocker.distance)} m away` : ''
     } for the whole eclipse. You need somewhere with a clear view towards ${compassPoint(circ.peak.sun.azimuth)}.`;
   } else if (!buildingsKnown) {
-    const hidden = peakClear + circ.peak.sun.angularRadius <= 0;
     tone = 'warn';
     headline = hidden ? 'Hidden at maximum' : 'View not confirmed';
     detail = hidden
       ? `The Sun is behind ${blockerWord} at maximum. We can’t tell how much you’ll see at other times.`
       : 'A building could still hide the Sun.';
+  } else if (hidden) {
+    tone = 'warn';
+    headline = 'Hidden at maximum';
+    detail = `You may still see up to ${coverage(bestVis)} covered when the Sun clears ${blockerWord}.`;
   } else if (circ.peakAt) {
     tone = 'warn';
     headline = `Most covered at ${circ.peakAt}`;
@@ -831,11 +825,11 @@ function renderReport() {
       ? 'The Sun sets while the Moon is still moving across it.'
       : 'The deepest part is over before the Sun rises.'} You may see up to ${coverage(bestVis)} covered
       above your skyline. You need an open view towards ${compassPoint(circ.peak.sun.azimuth)}.`;
-  } else if (peakClear <= 0) {
+  } else if (peak.cutsDisc) {
     tone = 'warn';
-    headline = 'Hidden at maximum';
-    detail = `You may still see up to ${coverage(bestVis)} covered when the Sun clears ${blockerWord}.`;
-  } else if (peakClear < 3) {
+    headline = 'Part of the Sun is in view at maximum';
+    detail = `You may still see up to ${coverage(bestVis)} covered. You need an open view towards ${compassPoint(circ.peak.sun.azimuth)} to see the whole disc.`;
+  } else if (peak.word === 'marginal') {
     tone = 'warn';
     headline = 'Maybe — it will be close';
     detail = `The Sun clears your skyline by ${peakClear.toFixed(1)}° — ${
@@ -848,7 +842,7 @@ function renderReport() {
       We checked ${buildings > 0 ? 'the hills and mapped buildings' : 'the hills'}.`;
 
     // The Sun can still disappear before the end.
-    if (lastVis < state.frames.length - 1) {
+    if (lastVis >= 0 && lastVis < state.frames.length - 1) {
       const lostAt = state.frames[lastVis];
       const lostMins = minutesBetween(lostAt.time, state.frames[state.frames.length - 1].time);
       if (lostMins >= 3) {
@@ -935,13 +929,9 @@ function renderCurrentFrame() {
         : undefined,
   });
 
-  const cl = profile
-    ? clearance(profile, frame.sun.azimuth, frame.sun.altitude)
-    : frame.sun.altitude;
-
   timeLabel.value =
     `${formatTime(frame.time)}, ${coverage(frame.obscuration)} covered` +
-    (cl + frame.sun.angularRadius <= 0 ? ', hidden' : '');
+    (sunView(profile, frame).hidden ? ', hidden' : '');
 }
 
 let framePending = 0;
@@ -1124,7 +1114,7 @@ function download(blob: Blob, extension: string) {
 
 /** Only use the town page if it shows the same precision. Keep any radius and obstacles. */
 function spotLink(town: Place | undefined) {
-  if (town && displayed && state.area && !displayed.minuteTimes) {
+  if (town && displayed?.townCentre) {
     return new URL(`places/${slugOf(town.name)}.html`, location.href).href;
   }
   // A section link may have replaced the pin.
@@ -1343,7 +1333,7 @@ async function search() {
     return;
   }
   const chooseTown = () => goTo(town.lat, town.lng, townName(town), { area: true, onAnswer: focusWhenReady() });
-  const others = namesakes[town.name];
+  const others = !q.includes(',') && namesakes[town.name];
   if (others) {
     offer(`There is more than one ${town.name}. Which one do you mean?`, [
       { text: townName(town), go: chooseTown },

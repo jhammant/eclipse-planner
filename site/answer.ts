@@ -25,10 +25,11 @@ export interface Contact {
 
 export interface Answer {
   name: string;
+  townCentre?: string;
   kind: Kind;
   /** The Sun is fully covered at maximum, and we promise it. */
   dark: boolean;
-  /** Seconds at the centre. Show the range instead when the spot is uncertain. */
+  /** Seconds at the centre, shown alongside the range for uncertain spots. */
   seconds: number;
   totalRange: Circumstances['totalRange'];
   minuteTimes: boolean;
@@ -122,7 +123,7 @@ export function rangeLength({ shortest, longest }: NonNullable<Circumstances['to
 }
 
 /** `frames` is the whole eclipse in even steps, as `timeline` gives it. */
-export function answerFrom(c: Circumstances, zone: string, name: string, frames: Frame[] = []): Answer {
+export function answerFrom(c: Circumstances, zone: string, name: string, frames: Frame[] = [], townCentre?: string): Answer {
   const total = c.totalSeconds > 0 && !c.edge && c.totalBegin !== null;
   const { sun, moon, separation } = c.peak;
   const [moonX, moonY] = offset(sun, moon);
@@ -137,7 +138,7 @@ export function answerFrom(c: Circumstances, zone: string, name: string, frames:
     pictures[c.peakAt === 'sunrise' ? 0 : c.peakAt === 'sunset' ? 4 : nearest] = c.peak;
   }
   return {
-    name,
+    name, townCentre,
     kind: c.edge ? 'edge' : total ? 'total' : 'partial',
     dark: total,
     seconds: total ? c.totalSeconds : 0,
@@ -181,9 +182,25 @@ export function answerFrom(c: Circumstances, zone: string, name: string, frames:
 const where = (name: string) => `${/^(this|your) /.test(name) ? 'at' : 'in'} ${name}`;
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** Keep the single estimate tied to the centre, even in a shared answer. */
+export function rangeSummary(range: NonNullable<Circumstances['totalRange']>, seconds: number): string {
+  return `for ${rangeLength(range)}. We estimate about ${duration(seconds)} at the centre.`;
+}
+
+export function townPeak(a: Answer): string {
+  const warning = a.margin === 30 ? ' The edge of the shadow is close: a few miles away it can be much shorter.' : '';
+  return `Mid-eclipse at about ${a.maxClock} ${a.zoneName}.${warning}`;
+}
+
 /** The answer in plain words, the same in every face, on every page and in the browser. A face may say more beside it, never instead. */
 export function plainAnswer(a: Answer): string {
-  if (a.totalRange) return `Total ${where(a.name)} for ${a.length}. Mid-eclipse at about ${a.maxClock} ${a.zoneName}.`;
+  if (a.townCentre) {
+    const centre = `at the centre of ${a.townCentre}`;
+    if (a.dark) return `Total for about ${a.length} from about ${a.second!.clock} ${a.zoneName} ${centre}. ${townPeak(a)}`;
+    if (a.kind === 'edge') return `On the edge of the path, you may miss totality ${centre}. Most covered at about ${a.maxClock} ${a.zoneName}.`;
+    return `Partial: ${a.covered} of the Sun covered at about ${a.maxClock} ${a.zoneName} ${centre}.`;
+  }
+  if (a.totalRange) return `Total ${where(a.name)} ${rangeSummary(a.totalRange, a.seconds)} Mid-eclipse at about ${a.maxClock} ${a.zoneName}.`;
   if (a.dark && a.minuteTimes) return `Total at the centre of ${a.name}. Mid-eclipse at about ${a.maxClock} ${a.zoneName}.`;
   if (a.kind === 'total') return `Total ${where(a.name)} for about ${a.length}, from about ${a.second!.clock} ${a.zoneName}.`;
   if (a.kind === 'edge') return `${upper(a.name)} is on the edge of the path and may miss totality. Most covered at about ${a.maxClock} ${a.zoneName}.`;
@@ -193,18 +210,23 @@ export function plainAnswer(a: Answer): string {
 
 /** How far to trust the clock, and the length where one is given. */
 export function estimate(a: Pick<Answer, 'dark' | 'margin' | 'tooLong' | 'totalRange' | 'cut' | 'minuteTimes'>): string {
-  if (a.totalRange) {
-    const { tooLong, tooShort } = a.totalRange;
-    return `The range allows for totality to be up to ${tooLong} seconds shorter or ${tooShort} seconds longer than we calculate. The clock times are for the centre of this area. Move the pin to where you’ll be for a closer estimate.`;
+  if (a.minuteTimes) {
+    const range = a.totalRange;
+    const limits = range
+      ? ` The range allows for totality to be up to ${range.tooLong} seconds shorter or ${range.tooShort} seconds longer than we calculate. The limits are rounded outwards to the next half minute.`
+      : '';
+    return `Times are estimates for the centre of this area. ${roundedTimes(a)}${limits} Move the pin to where you’ll be for a closer estimate.`;
   }
-  const seconds = a.minuteTimes
-    ? 'The clock times are for the centre of this area. Move the pin to where you’ll be for a closer estimate.'
-    : a.dark
+  const seconds = a.dark
     ? `Times are estimates: allow ${a.margin} seconds either way for the start and the end. ${lengthMargin(a)}`
     : `Times are estimates. For times shown with seconds, allow ${a.margin} seconds either way.`;
-  if (a.cut) return `${seconds} Times without seconds are rounded down to the minute, so allow ${a.margin + 60} seconds either way.`;
+  return `${seconds} ${roundedTimes(a)}`;
+}
+
+function roundedTimes(a: Pick<Answer, 'margin' | 'cut'>): string {
+  if (a.cut) return `Times without seconds are rounded down to the minute, so allow ${a.margin + 60} seconds either way.`;
   const peak = `A peak shown without seconds is rounded to the nearest minute, so allow ${a.margin + 30} seconds either way.`;
-  return `${seconds} ${peak} Other times without seconds are rounded down to the minute, so allow ${a.margin + 60} seconds either way.`;
+  return `${peak} Other times without seconds are rounded down to the minute, so allow ${a.margin + 60} seconds either way.`;
 }
 
 /** Said wherever one place's length is given. */
