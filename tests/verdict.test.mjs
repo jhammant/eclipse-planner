@@ -1,6 +1,8 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { circumstances, current, kmInside, observerAt } from '../src/eclipse.ts';
+import { destination } from '../src/horizon.ts';
+import { nasa } from './nasa.mjs';
 import { asked, openPage, services } from './page.mjs';
 import { visible } from './read.mjs';
 
@@ -89,6 +91,20 @@ async function withoutBuildings(hash) {
   return [pending, visible(page.report())];
 }
 
+for (const [when, lat, lng] of [['sunrise', 25, -50], ['sunset', 1.35, 103.82]]) {
+  test(`a flat horizon at ${when} is not high ground while buildings are pending or unavailable`, async () => {
+    const reports = await withoutBuildings(`#lat=${lat}&lng=${lng}`);
+    for (const report of reports) {
+      assert.match(report, new RegExp('at about ' + when));
+      assert.match(report, /View not confirmed/);
+      assert.doesNotMatch(report, /high ground|Hidden at maximum|Clear at maximum|° blocked/);
+    }
+    await page.slide('#time', when === 'sunrise' ? 0 : page.steps());
+    assert.doesNotMatch(page.label(), /hidden/);
+    assert.doesNotMatch(page.texts().map(visible).join(' '), /Sun (?:—|×\d+,) hidden/);
+  });
+}
+
 test('high ground still blocks the Sun while buildings are pending or unavailable', async t => {
   // An uncached tile. The pin is at column 185 and the ground rises 2816 m just east of it.
   const data = new Uint8Array(256 * 256 * 4);
@@ -121,6 +137,74 @@ test('a blocked maximum stays certain without promising a view later', async () 
     assert.match(report, /Maximum .*blocked.*Last contact.*Unknown/);
     assert.doesNotMatch(report, /° clear|You may still see/);
   }
+});
+
+test('repeated pins can finish while a tile for the previous pin is still missing', async () => {
+  const tile = Promise.withResolvers();
+  const service = 's3.amazonaws.com';
+  services[service] = () => {
+    services[service] = usual[service];
+    return tile.promise;
+  };
+  page.open('#lat=32&lng=-55');
+  await page.until(() => services[service] === usual[service], 'the first tile request');
+
+  const next = '#lat=1.34&lng=104.01&exact=1';
+  page.open(next);
+  page.open(next);
+  try {
+    await finished();
+    assert.match(visible(page.report()), /Most covered at sunset/);
+    const tiles = asked.filter(url => url.includes('terrarium'));
+    assert.equal(new Set(tiles).size, tiles.length);
+  } finally {
+    tile.resolve(new Response('', { status: 500 }));
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.match(visible(page.report()), /Most covered at sunset/);
+});
+
+test('double retry and repeated screen changes keep the latest view after a late building reply', async () => {
+  const old = Promise.withResolvers();
+  const first = 'overpass-api.de';
+  const mirror = 'overpass.kumi.systems';
+  services[first] = services[mirror] = () => new Response('', { status: 500 });
+  page.open('#lat=26&lng=-50');
+  await page.until(() => page.report().includes('data-retry'), 'a failed check');
+  services[mirror] = () => old.promise;
+  await Promise.all([page.press('#report', { retry: '' }), page.press('#report', { retry: '' })]);
+  await page.until(() => asked.filter(url => url.includes(mirror)).length >= 2, 'the retry');
+  assert.equal(asked.filter(url => url.includes(first)).length, 2);
+
+  Object.assign(services, usual);
+  await page.go(1.32, 103.81);
+  await page.obstruct(30, 3);
+  await page.obstruct(30, 3);
+  assert.match(page.report(), /behind the trees or buildings you described/);
+  await page.obstruct(0, 20);
+  const latest = page.report();
+  old.resolve(new Response('', { status: 500 }));
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(page.report(), latest);
+  assert.match(latest, /Most covered at sunset/);
+  assert.doesNotMatch(latest, /high ground|screen at/);
+});
+
+test('a queued screen change cannot repaint a newer rough link', async () => {
+  await page.go(1.32, 103.81);
+  const slider = document.querySelector('#nf-height');
+  slider.value = '30';
+  await slider.fire('input');
+  await slider.fire('input');
+
+  page.open('#lat=27.1&lng=32.65&accuracy=200');
+  await finished();
+  page.paint();
+
+  assert.match(visible(page.report()), /depending on where you stand/);
+  assert.doesNotMatch(page.report(), /screen at|high ground/);
+  assert.doesNotMatch(page.address(), /nh=/);
 });
 
 test('a wall seen end-on leaves the Sun in view', async () => {
@@ -298,22 +382,27 @@ test('the sunset answer ends at the best visible moment in Singapore', async () 
   }
 });
 
-test('a small spread keeps the seconds and a larger spread gives a range even below a kilometre', async () => {
-  for (const metres of [101, 200]) {
-    await locate(27.1, metres);
-    const report = visible(page.report());
-    assert.match(report, /Total for about 3 min 10 s from about \d\d:\d\d:\d\d/);
-    assert.match(report, /couldn’t check the hills or buildings/);
-  }
-
-  for (const metres of [500, 999]) {
+test('a rough fix near either edge gives a range even below a kilometre', async () => {
+  for (const metres of [101, 200, 500, 999]) {
     await locate(27.1, metres);
     assert.match(visible(page.report()), /between 2 minutes 30 seconds and 3 minutes 30 seconds/);
+    assert.doesNotMatch(visible(page.report() + page.answer()), /\d\d:\d\d:\d\d|3 min 10 s/);
   }
 
   page.open('#lat=34.531&lng=2.518&accuracy=150');
   await finished();
-  assert.match(visible(page.report()), /Total for about 2 min 3 s.*35 seconds shorter/);
+  assert.match(visible(page.report()), /between 1 minute and 2 minutes 30 seconds.*35 seconds shorter/);
+});
+
+test('the displayed range includes the short totality between two compass bearings', async () => {
+  const point = destination(26.77173, 30.303, 214, 75000);
+  const { seconds } = nasa(point.lat, point.lng);
+  assert.ok(seconds > 60 && seconds < 90);
+
+  page.open('#lat=26.77173&lng=30.303&accuracy=75000');
+  await finished();
+
+  assert.match(visible(page.report()), /between 1 minute and 7 minutes/);
 });
 
 test('the rim reaches the southern allowance even when the centre is further inside', async () => {

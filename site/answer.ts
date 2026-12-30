@@ -13,7 +13,7 @@ export type Kind = 'total' | 'edge' | 'partial';
 
 /** Where something is on the Sun's rim: an hour on a clock face with 12 at the top of the sky. */
 export interface Contact {
-  /** Local clock, to the second. */
+  /** Local clock, to the minute for an uncertain location. */
   clock: string;
   utc: Date;
   altitude: number;
@@ -31,6 +31,7 @@ export interface Answer {
   /** Seconds at the centre. Show the range instead when the spot is uncertain. */
   seconds: number;
   totalRange: Circumstances['totalRange'];
+  minuteTimes: boolean;
   /** A length or range, or "" where there is none to promise. */
   length: string;
   /** Share of the Sun's area hidden at most, 0 to 1, capped where totality isn't promised. */
@@ -90,14 +91,14 @@ function offset(sun: BodyView, moon: BodyView): [number, number] {
   return [x / sun.angularRadius, y / sun.angularRadius];
 }
 
-function contact(frame: Frame | null, zone: string, towardsMoon: boolean): Contact | null {
+function contact(frame: Frame | null, zone: string, towardsMoon: boolean, minuteTimes: boolean): Contact | null {
   if (!frame) return null;
   const [x, y] = offset(frame.sun, frame.moon);
   // The outer contacts touch on the Moon's side. The last and first light of totality sit on the far side.
   const sign = towardsMoon ? 1 : -1;
   const angle = ((Math.atan2(sign * x, sign * y) * 180) / Math.PI + 360) % 360;
   return {
-    clock: formatTime(frame.time, zone, true),
+    clock: formatTime(frame.time, zone, !minuteTimes),
     utc: frame.time,
     altitude: frame.sun.altitude,
     azimuth: frame.sun.azimuth,
@@ -141,7 +142,8 @@ export function answerFrom(c: Circumstances, zone: string, name: string, frames:
     dark: total,
     seconds: total ? c.totalSeconds : 0,
     totalRange: c.totalRange,
-    length: c.totalRange ? rangeLength(c.totalRange) : total ? duration(c.totalSeconds) : '',
+    minuteTimes: c.minuteTimes,
+    length: c.totalRange ? rangeLength(c.totalRange) : total && !c.minuteTimes ? duration(c.totalSeconds) : '',
     fraction: c.peakObscuration,
     covered: coverage(c.peakObscuration),
     about: roughCoverage(c.peakObscuration),
@@ -153,10 +155,10 @@ export function answerFrom(c: Circumstances, zone: string, name: string, frames:
     margin: c.margin,
     tooLong: c.tooLong,
     cut: c.peakAt,
-    first: contact(c.partialBegin, zone, true),
-    second: contact(shown(c.totalBegin), zone, false),
-    third: contact(shown(c.totalEnd), zone, false),
-    last: contact(c.partialEnd, zone, true),
+    first: contact(c.partialBegin, zone, true, c.minuteTimes),
+    second: contact(shown(c.totalBegin), zone, false, c.minuteTimes),
+    third: contact(shown(c.totalEnd), zone, false, c.minuteTimes),
+    last: contact(c.partialEnd, zone, true, c.minuteTimes),
     sunAltitude: Math.max(0, sun.altitude),
     sunAzimuth: sun.azimuth,
     compass: compassPoint(sun.azimuth),
@@ -182,6 +184,7 @@ const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** The answer in plain words, the same in every face, on every page and in the browser. A face may say more beside it, never instead. */
 export function plainAnswer(a: Answer): string {
   if (a.totalRange) return `Total ${where(a.name)} for ${a.length}. Mid-eclipse at about ${a.maxClock} ${a.zoneName}.`;
+  if (a.dark && a.minuteTimes) return `Total at the centre of ${a.name}. Mid-eclipse at about ${a.maxClock} ${a.zoneName}.`;
   if (a.kind === 'total') return `Total ${where(a.name)} for about ${a.length}, from about ${a.second!.clock} ${a.zoneName}.`;
   if (a.kind === 'edge') return `${upper(a.name)} is on the edge of the path and may miss totality. Most covered at about ${a.maxClock} ${a.zoneName}.`;
   if (a.cut) return `Partial ${where(a.name)}. Most covered at ${a.cut}, about ${a.maxClock} ${a.zoneName}, when ${a.covered} of the Sun is hidden.`;
@@ -189,12 +192,14 @@ export function plainAnswer(a: Answer): string {
 }
 
 /** How far to trust the clock, and the length where one is given. */
-export function estimate(a: Pick<Answer, 'dark' | 'margin' | 'tooLong' | 'totalRange' | 'cut'>): string {
+export function estimate(a: Pick<Answer, 'dark' | 'margin' | 'tooLong' | 'totalRange' | 'cut' | 'minuteTimes'>): string {
   if (a.totalRange) {
     const { tooLong, tooShort } = a.totalRange;
     return `The range allows for totality to be up to ${tooLong} seconds shorter or ${tooShort} seconds longer than we calculate. The clock times are for the centre of this area. Move the pin to where you’ll be for a closer estimate.`;
   }
-  const seconds = a.dark
+  const seconds = a.minuteTimes
+    ? 'The clock times are for the centre of this area. Move the pin to where you’ll be for a closer estimate.'
+    : a.dark
     ? `Times are estimates: allow ${a.margin} seconds either way for the start and the end. ${lengthMargin(a)}`
     : `Times are estimates. For times shown with seconds, allow ${a.margin} seconds either way.`;
   if (a.cut) return `${seconds} Times without seconds are rounded down to the minute, so allow ${a.margin + 60} seconds either way.`;

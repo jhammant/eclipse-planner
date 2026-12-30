@@ -5,7 +5,7 @@
  * In August 2027 the Sun is high, so mostly tall buildings close by still matter.
  */
 
-import { preloadTiles, sampleElevation, settleTiles } from './dem.ts';
+import { preloadTiles, sampleElevation } from './dem.ts';
 
 const EARTH_RADIUS = 6371000;
 /**
@@ -103,7 +103,6 @@ export async function computeHorizon(
 
   const allPoints = [{ lat, lng }, ...rays.flat()];
   await preloadTiles(allPoints);
-  await settleTiles();
 
   const rawGround = sampleElevation(lng, lat);
   // No ground reading at all: treat as sea level for arithmetic, but `coverage`

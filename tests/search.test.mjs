@@ -471,15 +471,16 @@ test('the rule about eyes stands beside a total answer, and the stricter one bes
     assert.match(visible(page.answer()), /^There was a Foreign Office warning here when we last looked\. Read its page for Libya/);
 });
 
-test('all listed towns use their page times without asking for heights or buildings', async () => {
+test('listed towns use their page times to the minute near the edge without asking for heights or buildings', async () => {
   for (const { name, answer } of site().all) {
     await page.town(name);
     if (!page.report()) await page.choose(0);
     await done();
     assert.match(page.report(), /Check your exact spot/, name);
     for (const contact of [answer.first, answer.second, answer.third, answer.last]) {
-      if (contact) assert.ok(page.report().includes(contact.clock), name + ' ' + contact.clock);
+      if (contact) assert.ok(page.report().includes(answer.margin === 30 ? contact.clock.slice(0, 5) : contact.clock), name + ' ' + contact.clock);
     }
+    if (answer.margin === 30) assert.doesNotMatch(said(), /\d\d:\d\d:\d\d/, name);
   }
   assert.ok(!asked.some(url => /terrarium|overpass/.test(url)));
 });
@@ -506,6 +507,144 @@ test('a listed town keeps its times and waits for an exact spot, including on re
 
 const area = { lat: '27.2', lon: '32.65', display_name: 'Sample Bay', type: 'town',
   boundingbox: ['27.19', '27.33', '32.64', '32.66'] };
+
+test('repeated searches and choices keep one area even after an older address arrives', async () => {
+  const old = Promise.withResolvers();
+  const service = 'nominatim.openstreetmap.org';
+  services[service] = () => old.promise;
+  const previous = page.search('Sample House');
+  const other = { ...area, display_name: 'Sample Hill', type: 'house' };
+  services[service] = () => Response.json([area, area, other]);
+
+  await Promise.all([page.search('Sample'), page.search('Sample')]);
+  assert.equal(page.choices().length, 2);
+  await Promise.all([page.choose(0), page.choose(0)]);
+  await done();
+  old.resolve(Response.json([other]));
+  await previous;
+
+  assert.match(said(), /too close to the edge/);
+  assert.match(page.address(), /accuracy=14490/);
+  assert.deepEqual(page.choices(), []);
+});
+
+test('a repeated address timeout and late reply cannot clear a newer town', async t => {
+  const timers = [];
+  const later = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => {
+    if (ms === 10000) timers.push(callback);
+    return later(callback, ms, ...args);
+  });
+  const old = Promise.withResolvers();
+  services['nominatim.openstreetmap.org'] = () => old.promise;
+  const previous = page.search('Sample Bay');
+  const expire = timers[0];
+  await page.town('Málaga');
+  await page.until(() => page.report().includes('Cloud forecast'), 'the town forecast');
+  const report = page.report();
+
+  expire();
+  expire();
+  await previous;
+  old.resolve(Response.json([area]));
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(page.report(), report);
+  assert.doesNotMatch(page.hint(), /didn’t answer/);
+});
+
+test('repeated town taps supersede a pending spot and its local clock', async () => {
+  page.open('#lat=27.1&lng=32.65&exact=1');
+  await Promise.all([page.town('Málaga'), page.town('Málaga')]);
+  await done();
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.match(said(), /Málaga.*Check your exact spot/);
+  assert.doesNotMatch(said(), /\d\d:\d\d:\d\d|27\.1000/);
+});
+
+test('a shared near-edge town reopens the same minute estimates', async t => {
+  const shared = t.mock.method(navigator, 'share', async () => {});
+  await page.town('Málaga');
+  await done();
+  await page.share();
+  const { url, text } = shared.mock.calls[0].arguments[0];
+  assert.doesNotMatch(text, /\d\d:\d\d:\d\d/);
+  const { hash } = new URL(url);
+  assert.match(hash, /area=1/);
+
+  page.open(hash);
+  await done();
+  assert.match(said(), /Málaga.*Check your exact spot/);
+  assert.doesNotMatch(said(), /\d\d:\d\d:\d\d/);
+});
+
+test('only the latest location callback counts, even when each arrives twice', async t => {
+  const requests = [];
+  t.mock.method(navigator.geolocation, 'getCurrentPosition', (found, refused) => requests.push({ found, refused }));
+  await Promise.all([page.locate(), page.locate()]);
+  const [old, latest] = requests;
+  const fix = { coords: { latitude: 27.1, longitude: 32.65, accuracy: 200 } };
+  latest.found(fix);
+  latest.found(fix);
+  await done();
+  const answer = said();
+  assert.match(answer, /depending on where you stand/);
+  for (let i = 0; i < 2; i++) {
+    old.found({ coords: { ...fix.coords, accuracy: 5 } });
+    old.refused();
+  }
+  assert.equal(said(), answer);
+  assert.match(page.address(), /accuracy=200/);
+  assert.ok(!asked.some(url => /terrarium|overpass/.test(url)));
+});
+
+test('repeated links and status ticks ignore a late forecast for an earlier spot', async () => {
+  const old = Promise.withResolvers();
+  const service = 'api.open-meteo.com';
+  services[service] = () => old.promise;
+  page.open('#lat=1.35&lng=103.82&area=1');
+  await done();
+  services[service] = usual[service];
+  const link = '#lat=27.1&lng=32.65&accuracy=200';
+  page.open(link);
+  page.open(link);
+  await page.until(() => page.report().includes('<td>40%</td>'), 'the new forecast');
+  const report = page.report();
+  const now = '2027-08-01T12:00Z';
+  const status = page.status(now);
+
+  old.resolve(new Response('', { status: 500 }));
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(page.status(now), status);
+  assert.equal(page.report(), report);
+  assert.equal(report.match(/Cloud forecast from/g).length, 1);
+  assert.match(said(), /between .*depending on where you stand/);
+});
+
+test('a town without usable bounds near the edge gives centre times without a precise duration', async t => {
+  const shared = t.mock.method(navigator, 'share', async () => {});
+  const downloads = t.mock.method(URL, 'createObjectURL', () => 'blob:test');
+  services['nominatim.openstreetmap.org'] = () => Response.json([{ ...area, boundingbox: undefined }]);
+  await page.search('Sample Bay');
+  await done();
+  const link = page.address();
+  for (const reopen of [false, true]) {
+    if (reopen) {
+      page.open(link);
+      await done();
+    }
+    await page.share();
+    await page.press('#face-answer', { calendar: '' });
+    const file = await downloads.mock.calls.at(-1).arguments[0].text();
+    assert.match(file, /DTSTART:20270802T\d{4}00Z/);
+    assert.match(file, /DTEND:20270802T\d{4}00Z/);
+    const text = said() + shared.mock.calls.at(-1).arguments[0].text + file.replace(/\r\n /g, '');
+    assert.match(text, /Times are for the centre/);
+    assert.doesNotMatch(text, /\d\d:\d\d:\d\d|2 min 13 s|2m 13s|2:13 of darkness|10 seconds out/);
+  }
+});
 
 test('a search area reaching across the path keeps its farthest corner in the link', async () => {
   services['nominatim.openstreetmap.org'] = () => Response.json([area]);

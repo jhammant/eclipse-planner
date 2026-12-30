@@ -100,6 +100,7 @@ export const kindOf = (a: Answer) => (a.kind === 'total' ? 'total' : a.kind === 
 
 /** One dry line beside the answer. */
 export function aside(a: Answer): string {
+  if (a.dark && a.minuteTimes) return `The last bead goes at ${a.second!.hour} o’clock on the rim and the first comes back at ${a.third!.hour} o’clock.`;
   switch (kindOf(a)) {
     case 'total': return `Second contact about ${a.second!.clock}. Totality about ${shortLength(a.seconds)}. The last bead goes at ${a.second!.hour} o’clock on the rim and the first comes back at ${a.third!.hour} o’clock.`;
     case 'edge': return 'Within 3 km of NASA’s limit. We promise no second contact here.';

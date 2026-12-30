@@ -135,6 +135,7 @@ export function heading(a: Answer): string {
 /** The figure written in suns. */
 export function figure(a: Answer): string {
   if (a.totalRange) return `${punched('100%', a)}<strong>Dark for ${a.length}</strong>`;
+  if (a.dark && a.minuteTimes) return punched('100%', a);
   if (a.kind === 'total') {
     const s = Math.round(a.seconds);
     const text = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;

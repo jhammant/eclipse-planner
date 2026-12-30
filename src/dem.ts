@@ -18,7 +18,7 @@ export const DEM_ZOOM = 12;
 
 type Tile = Float32Array;
 
-const cache = new Map<string, Promise<Tile | null>>();
+const cache = new Map<string, Promise<Tile | null> | Tile | null>();
 
 function tileUrl(z: number, x: number, y: number): string {
   return TILE_URL.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
@@ -36,10 +36,10 @@ export function lngLatToTile(lng: number, lat: number, z: number): { x: number; 
 
 async function loadTile(z: number, x: number, y: number): Promise<Tile | null> {
   const key = `${z}/${x}/${y}`;
-  let pending = cache.get(key);
-  if (pending) return pending;
+  const cached = cache.get(key);
+  if (cached !== undefined) return cached;
 
-  pending = (async () => {
+  const pending = (async () => {
     try {
       // fetch + createImageBitmap rather than an <img>: the DOM image pipeline is
       // throttled hard in background tabs, which would stall the whole horizon
@@ -71,7 +71,9 @@ async function loadTile(z: number, x: number, y: number): Promise<Tile | null> {
   })();
 
   cache.set(key, pending);
-  return pending;
+  const tile = await pending;
+  cache.set(key, tile);
+  return tile;
 }
 
 /**
@@ -100,7 +102,7 @@ export async function preloadTiles(points: Array<{ lng: number; lat: number }>, 
  * will see it" built on data that was never loaded — and tile failures get *more*
  * likely as traffic rises. Callers must handle NaN explicitly.
  *
- * Only valid for tiles already fetched by `preloadTiles`/`settleTiles`.
+ * Only valid for tiles already fetched by `preloadTiles`.
  */
 export function sampleElevation(lng: number, lat: number, z = DEM_ZOOM): number {
   const t = lngLatToTile(lng, lat, z);
@@ -144,17 +146,10 @@ export function sampleElevation(lng: number, lat: number, z = DEM_ZOOM): number 
   );
 }
 
-/** Resolved tiles, for synchronous access during ray-marching. */
-const resolved = new Map<string, Tile | null>();
-
+// An unrelated pin may still be loading. Only read tiles that have arrived.
 function syncTile(z: number, x: number, y: number): Tile | null {
-  const key = `${z}/${x}/${y}`;
-  if (resolved.has(key)) return resolved.get(key)!;
-  const pending = cache.get(key);
-  if (!pending) return null;
-  // Tiles are resolved by preloadTiles before sampling; record on first touch.
-  void pending.then((t) => resolved.set(key, t));
-  return resolved.get(key) ?? null;
+  const tile = cache.get(`${z}/${x}/${y}`);
+  return tile instanceof Float32Array ? tile : null;
 }
 
 /**
@@ -162,16 +157,7 @@ function syncTile(z: number, x: number, y: number): Tile | null {
  * between, or one missing tile would be requested again for every spot of a scan.
  */
 export function forgetMissingTiles(): void {
-  for (const [key, tile] of resolved) {
-    if (tile) continue;
-    resolved.delete(key);
-    cache.delete(key);
+  for (const [key, tile] of cache) {
+    if (tile === null) cache.delete(key);
   }
-}
-
-/** Await all in-flight tile loads and populate the synchronous lookup table. */
-export async function settleTiles(): Promise<void> {
-  const entries = [...cache.entries()];
-  const tiles = await Promise.all(entries.map(([, p]) => p));
-  entries.forEach(([k], i) => resolved.set(k, tiles[i]));
 }

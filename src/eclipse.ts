@@ -72,6 +72,8 @@ export interface Circumstances {
   kind: string;
   /** Too close to the limit of the path to promise totality, or to rule it out. */
   edge: boolean;
+  /** Show centre times only to the minute for uncertain locations. */
+  minuteTimes: boolean;
   /** Seconds to allow either way on every clock time here. */
   margin: number;
   /** Seconds by which our totality may be longer than the real one. 0 where there is none. */
@@ -176,21 +178,14 @@ export function circumstances(observer: Astronomy.Observer, event = current, acc
   const nearest = inside && Math.min(inside.north, inside.south);
 
   const tooLong = !totalSeconds ? 0 : inside === null || inside.south < NEAR_EDGE_KM ? 35 : 10;
-  const margin = nearest === null ? (totalSeconds > 0 ? 30 : 15) : Math.abs(nearest) < NEAR_EDGE_KM ? 30 : 15;
+  const nearEdge = nearest === null ? totalSeconds > 0 : Math.abs(nearest) < NEAR_EDGE_KM;
+  const margin = nearEdge ? 30 : 15;
   const radius = area || accuracyM > MAX_SKYLINE_ERROR_M ? accuracyM : 0;
   let edge = onEdge(event, nearest, totalSeconds, radius);
   let totalRange: Circumstances['totalRange'] = null;
   if (!edge && totalBegin && totalEnd && totalSeconds > 0 && radius > 0) {
-    const range = durationRange(observer, event, radius, { totalBegin, totalEnd, totalSeconds, tooLong });
-    if (!range) edge = true;
-    else if (area || range.clockError > margin || range.tooLong > tooLong || range.lengthShift > LENGTH_HEADROOM_S) {
-      totalRange = {
-        tooLong: range.tooLong,
-        tooShort: range.tooShort,
-        shortest: Math.max(0, range.shortest - range.tooLong),
-        longest: range.longest + range.tooShort,
-      };
-    }
+    totalRange = durationRange(observer, event, radius, totalSeconds, tooLong);
+    if (!totalRange) edge = true;
   }
 
   // Use the same lunar limb as the contact calculation. A very deep
@@ -206,6 +201,7 @@ export function circumstances(observer: Astronomy.Observer, event = current, acc
     totalRange,
     kind: totalSeconds || ev.kind !== 'total' ? String(ev.kind) : 'partial',
     edge,
+    minuteTimes: radius > 0 || (area && nearEdge),
     margin,
     tooLong,
     sunrise: partialBegin !== first,
@@ -218,37 +214,41 @@ export function circumstances(observer: Astronomy.Observer, event = current, acc
   };
 }
 
-/** Sample the centre and the rim in every compass direction, including across a sloping path. */
+/** Check the centre and rim, then narrow in on the extremes between compass points. */
 function durationRange(
-  observer: Astronomy.Observer, event: Eclipse, radius: number,
-  centre: { totalBegin: Frame; totalEnd: Frame; totalSeconds: number; tooLong: number },
-) {
-  let shortest = centre.totalSeconds;
-  let longest = centre.totalSeconds;
-  let tooLong = centre.tooLong;
-  let clockError = 0;
-  for (let bearing = 0; bearing < 360; bearing += 22.5) {
+  observer: Astronomy.Observer, event: Eclipse, radius: number, seconds: number, tooLong: number,
+): Circumstances['totalRange'] {
+  let shortest = seconds;
+  let longest = seconds;
+  let shortBearing = 0;
+  let longBearing = 0;
+  function sample(bearing: number) {
     const { lat, lng } = destination(observer.latitude, observer.longitude, bearing, radius);
-    // These are individual points, with no further circle to check.
     const spot = circumstances(observerAt(lat, lng, observer.height), event);
-    if (!spot?.totalBegin || !spot.totalEnd || !spot.totalSeconds || spot.edge) return null;
-    // Along the path both contacts can shift together, leaving the length unchanged.
-    // Allow for the difference from NASA in tests/accuracy.test.mjs and the fraction of a second lost on display.
-    const shift = Math.max(
-      Math.abs(+spot.totalBegin.time - +centre.totalBegin.time),
-      Math.abs(+spot.totalEnd.time - +centre.totalEnd.time),
-    ) / 1000;
-    const modelError = spot.margin === 15 ? 10.5 : 22.5;
-    clockError = Math.max(clockError, shift + modelError + 1);
-    shortest = Math.min(shortest, spot.totalSeconds);
-    longest = Math.max(longest, spot.totalSeconds);
-    // The rim can reach the southern margin even when the centre is well clear.
+    if (!spot?.totalSeconds || spot.edge) return false;
+    if (spot.totalSeconds < shortest) {
+      shortest = spot.totalSeconds;
+      shortBearing = bearing;
+    }
+    if (spot.totalSeconds > longest) {
+      longest = spot.totalSeconds;
+      longBearing = bearing;
+    }
     tooLong = Math.max(tooLong, spot.tooLong);
+    return true;
+  }
+
+  const step = 22.5;
+  for (let bearing = 0; bearing < 360; bearing += step) {
+    if (!sample(bearing)) return null;
+  }
+  for (let delta = step / 2; delta > 0.5; delta /= 2) {
+    for (const bearing of [shortBearing, longBearing]) {
+      if (!sample(bearing - delta) || !sample(bearing + delta)) return null;
+    }
   }
   const tooShort = 10;
-  const printed = Math.round(centre.totalSeconds);
-  const lengthShift = Math.max(printed - shortest, longest - printed);
-  return { shortest, longest, tooLong, tooShort, clockError, lengthShift };
+  return { shortest: Math.max(0, shortest - tooLong), longest: longest + tooShort, tooLong, tooShort };
 }
 
 /** Shows as ">99.9%", and the picture keeps a bright rim. */
@@ -345,10 +345,6 @@ export const MAX_SKYLINE_ERROR_M = 100;
  * within 8 seconds of NASA's.
  */
 const NEAR_EDGE_KM = 50;
-
-// Of the 10 s allowance (35 s near the southern limit), reserve 8.5 s
-// (33.5 s there) for the difference from NASA measured in tests/accuracy.test.mjs.
-const LENGTH_HEADROOM_S = 1.5;
 
 /**
  * Totality is promised only where our sums give it and NASA's limits hold the spot with

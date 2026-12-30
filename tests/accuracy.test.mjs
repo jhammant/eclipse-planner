@@ -63,7 +63,7 @@ test('hundreds of spots across the path stay within the margin, up to the edge o
         if (!c?.totalSeconds || c.edge || c.peak.sun.altitude < 5) continue;
         const n = nasa(lat, lng);
         const off = Math.max(apart(c.totalBegin, n.second), apart(c.totalEnd, n.third));
-        // The planner reserves the other 1.5 seconds for rounding and uncertainty in the location.
+        // Leave 1.5 seconds of the allowance for rounding and sampling between bearings.
         const difference = c.totalSeconds - n.seconds;
         assert.ok(difference <= c.tooLong - 1.5 && -difference <= 8.5, `${lat}, ${lng}: ${difference.toFixed(1)} s`);
         assert.ok(n.seconds > 0, `${lat}, ${lng}: we promise totality and NASA gives none`);

@@ -16,7 +16,7 @@
  * single-pin answer remains the authoritative one.
  */
 
-import { forgetMissingTiles, preloadTiles, settleTiles } from './dem';
+import { forgetMissingTiles, preloadTiles } from './dem';
 import { clearance, computeHorizon, destination } from './horizon';
 
 /**
@@ -273,5 +273,4 @@ async function preloadTerrain(
 
   forgetMissingTiles();
   await preloadTiles(lattice);
-  await settleTiles();
 }

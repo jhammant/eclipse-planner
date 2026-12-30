@@ -339,7 +339,7 @@ function paintHiddenSun(
 ) {
   if (!profile) return;
   const skyline = horizonAt(profile, frame.sun.azimuth);
-  if (frame.sun.altitude > skyline) return;
+  if (frame.sun.altitude + frame.sun.angularRadius > skyline) return;
 
   const cx = proj.toX(frame.sun.azimuth);
   const cy = proj.toY(frame.sun.altitude);
@@ -403,7 +403,7 @@ function paintMagnifier(
   // in. The Moon simply clips at the rim, exactly as it would in a real loupe.
   const scale = (radius - 10) / (Math.max(0.05, sun.angularRadius) * 1.5);
 
-  const hidden = profile ? sun.altitude <= horizonAt(profile, sun.azimuth) : false;
+  const hidden = profile ? sun.altitude + sun.angularRadius <= horizonAt(profile, sun.azimuth) : false;
   const dim = brightness(frame.obscuration);
   const warmth = sunsetness(sun.altitude);
   // The patch of sky immediately around the Sun: low in the gradient, hence the

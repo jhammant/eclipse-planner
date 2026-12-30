@@ -12,7 +12,7 @@
  */
 
 import { LIMITS_MS, within } from './within.ts';
-import { preloadTiles, sampleElevation, settleTiles } from './dem.ts';
+import { preloadTiles, sampleElevation } from './dem.ts';
 
 const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
@@ -333,7 +333,6 @@ export async function preloadBuildingTiles(buildings: BuildingRing[]): Promise<v
   });
   if (!pts.length) return;
   await preloadTiles(pts);
-  await settleTiles();
 }
 
 /**

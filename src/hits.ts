@@ -72,7 +72,9 @@ export type Hit = ReturnType<typeof searchHit>;
 /** Even for matching addresses, keep places on different clocks or in different countries apart. */
 export function withoutDoubles(hits: Hit[], zoneAt: (lat: number, lng: number) => string): Hit[] {
   const same = (a: Hit, b: Hit) => a.country === b.country && a.area === b.area &&
-    ((a.identity != null && a.identity === b.identity) || (a.address && a.address === b.address)) &&
+    ((a.identity != null && a.identity === b.identity) || (a.address && a.address === b.address) ||
+      (a.identity == null && b.identity == null && a.label === b.label && a.lat === b.lat &&
+        a.lng === b.lng && a.accuracyM === b.accuracyM && a.address === b.address)) &&
     zoneAt(a.lat, a.lng) === zoneAt(b.lat, b.lng);
   return hits.reduce<Hit[]>((kept, h) => kept.some(k => same(k, h)) ? kept : [...kept, h], []);
 }

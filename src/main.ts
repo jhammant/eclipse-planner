@@ -649,11 +649,15 @@ function clearanceWord(deg: number): string {
 function contactRow(label: string, frame: Frame | null, profile: HorizonProfile | null): string {
   if (!frame) return '';
   const cl = profile ? clearance(profile, frame.sun.azimuth, frame.sun.altitude) : 0;
-  const unknown = !profile || state.buildings === 'inside' || (cl > 0 && typeof state.buildings !== 'number');
+  const unknown = !profile || state.buildings === 'inside' ||
+    (cl + frame.sun.angularRadius > 0 && typeof state.buildings !== 'number');
+  const time = state.circ?.minuteTimes && frame === state.circ.peak
+    ? peakTime(state.circ, state.zone)
+    : clock(frame.time, state.zone, !state.circ?.minuteTimes);
   return `
     <tr>
       <td>${label}</td>
-      <td>${clock(frame.time, state.zone, true)}</td>
+      <td>${time}</td>
       <td>${frame.sun.altitude.toFixed(1)}°</td>
       <td>${frame.sun.azimuth.toFixed(0)}° ${compassPoint(frame.sun.azimuth)}</td>
       ${unknown ? '<td>Unknown</td>' :
@@ -697,7 +701,7 @@ function zoneName(zone: string, at: Date) {
 }
 
 function summary(c: Circumstances) {
-  const main = c.edge || c.totalRange || !c.totalBegin ? c.peak.time : c.totalBegin.time;
+  const main = c.edge || c.minuteTimes || !c.totalBegin ? c.peak.time : c.totalBegin.time;
   const roughLocation = state.accuracyM > MAX_SKYLINE_ERROR_M || (state.area && state.accuracyM > 0);
   const edge = roughLocation
     ? 'This spot is too close to the edge of the path to tell whether you’ll see totality.'
@@ -706,6 +710,8 @@ function summary(c: Circumstances) {
     ? `${edge} Most covered at about ${peakTime(c, state.zone)}`
     : c.totalRange
     ? `Total for ${rangeLength(c.totalRange)}. Mid-eclipse at about ${peakTime(c, state.zone)}`
+    : c.totalBegin && c.minuteTimes
+    ? `Total at the centre. Mid-eclipse at about ${peakTime(c, state.zone)}`
     : c.totalBegin
     ? `Total for about ${duration(c.totalSeconds)} from about ${clock(c.totalBegin.time, state.zone, true)}`
     : `Partial: ${coverage(c.peakObscuration)} covered at about ${c.peakAt ? `${c.peakAt}, ` : ''}${peakTime(c, state.zone)}`;
@@ -787,8 +793,11 @@ function renderReport() {
 
   // Scan the whole event, not just maximum: a spot can be wide open at first
   // contact and lost behind a roof well before the deepest point.
+  const buildingsKnown = typeof buildings === 'number';
+  // At sunrise or sunset the centre can be below a flat horizon while the upper rim is up.
+  // Without buildings we can rule out a view only if the whole disc is hidden.
   const visible = state.frames.map(
-    (f) => clearance(profile, f.sun.azimuth, f.sun.altitude) > 0,
+    (f) => clearance(profile, f.sun.azimuth, f.sun.altitude) + (buildingsKnown ? 0 : f.sun.angularRadius) > 0,
   );
   const firstVis = visible.indexOf(true);
   const lastVis = visible.lastIndexOf(true);
@@ -796,9 +805,6 @@ function renderReport() {
     ? 0
     : Math.max(...state.frames.filter((_, i) => visible[i]).map((f) => f.obscuration));
   const minutesBetween = (a: Date, b: Date) => Math.round(Math.abs(+b - +a) / 60000);
-
-  // Buildings can hide more of the eclipse, but can't uncover a Sun already hidden.
-  const buildingsKnown = typeof buildings === 'number';
 
   if (state.buildings === 'inside') {
     tone = 'warn';
@@ -812,9 +818,10 @@ function renderReport() {
       blocker ? ` about ${Math.round(blocker.distance)} m away` : ''
     } for the whole eclipse. You need somewhere with a clear view towards ${compassPoint(circ.peak.sun.azimuth)}.`;
   } else if (!buildingsKnown) {
+    const hidden = peakClear + circ.peak.sun.angularRadius <= 0;
     tone = 'warn';
-    headline = peakClear <= 0 ? 'Hidden at maximum' : 'View not confirmed';
-    detail = peakClear <= 0
+    headline = hidden ? 'Hidden at maximum' : 'View not confirmed';
+    detail = hidden
       ? `The Sun is behind ${blockerWord} at maximum. We can’t tell how much you’ll see at other times.`
       : 'A building could still hide the Sun.';
   } else if (circ.peakAt) {
@@ -934,7 +941,7 @@ function renderCurrentFrame() {
 
   timeLabel.value =
     `${formatTime(frame.time)}, ${coverage(frame.obscuration)} covered` +
-    (cl <= 0 ? ', hidden' : '');
+    (cl + frame.sun.angularRadius <= 0 ? ', hidden' : '');
 }
 
 let framePending = 0;
@@ -1115,9 +1122,9 @@ function download(blob: Blob, extension: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** Only a town-centre answer can use the town’s page. A pin must keep its radius and any obstacles. */
+/** Only use the town page if it shows the same precision. Keep any radius and obstacles. */
 function spotLink(town: Place | undefined) {
-  if (town && displayed && state.area && !state.accuracyM) {
+  if (town && displayed && state.area && !displayed.minuteTimes) {
     return new URL(`places/${slugOf(town.name)}.html`, location.href).href;
   }
   // A section link may have replaced the pin.
