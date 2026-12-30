@@ -150,7 +150,7 @@ function tellFace(c: Circumstances | null) {
   if (!faceEl || event !== current) return;
   const name = escapeText(state.label ? shortName(state.label) : spotName());
   const town = townAt(state.lat, state.lng);
-  const centre = state.area && !state.accuracyM ? town?.name : undefined;
+  const centre = state.area && !state.accuracyM ? town : undefined;
   displayed = c && answerFrom(c, state.zone, name, state.frames, centre);
   showAnswer(faceEl, displayed, town,
     town ? { before: travelWarning(town.name), after: '' } : travelTo(state.country));
@@ -341,12 +341,7 @@ function createMap({ MapLibreMap, Marker, NavigationControl, ScaleControl }: typ
         type: 'fill',
         source: 'shade-grid',
         paint: {
-          // Same thresholds as the written verdict, so the map and the text can
-          // never disagree about what counts as a clear view.
-          // `step` stops are inclusive (>=) but the written verdict is strict (> 0,
-          // > 3), so the stops are nudged a hair past the boundary. Otherwise a
-          // clearance of exactly 0.00 painted amber while the words said blocked.
-          'fill-color': ['step', ['get', 'clearance'], '#f87171', 0.001, '#fbbf24', 3.001, '#4ade80'],
+          'fill-color': ['match', ['get', 'view'], 'blocked', '#f87171', 'clear', '#4ade80', '#fbbf24'],
           // Low enough that roads and field boundaries still read underneath —
           // people need to recognise the place, not just the colour.
           'fill-opacity': 0.45,
@@ -1134,17 +1129,20 @@ function shareDetails() {
 function saveDay() {
   const { answer, town, url } = shareDetails();
   if (!answer) return;
-  const pin = town ? slugOf(town.name) : `${state.lat.toFixed(5)}-${state.lng.toFixed(5)}`;
+  const pin = answer.townCentre ? slugOf(answer.townCentre) : `${state.lat.toFixed(5)}-${state.lng.toFixed(5)}`;
   const file = spotCalendar(answer, pin, url, town?.country ?? state.country);
   download(new Blob([file], { type: 'text/calendar;charset=utf-8' }), 'ics');
 }
 
 shareBtn.addEventListener('click', async () => {
-  const { name, answer, url } = shareDetails();
+  const { name, town, answer, url } = shareDetails();
   try {
     if (navigator.share) {
       const eclipse = `Solar eclipse on ${event.name}`;
       const title = `${eclipse} — ${name}`;
+      if (answer?.townCentre && town && (namesakes[town.name] || uk.includes(town))) {
+        answer.townCentre = name;
+      }
       const text = answer ? `${eclipse}. ${plainAnswer(answer)}`
         : finderWhenEmpty === 'none' ? `No eclipse at ${name} on ${event.name}.` : title;
       await navigator.share({ title, text, url });
@@ -1333,7 +1331,7 @@ async function search() {
     return;
   }
   const chooseTown = () => goTo(town.lat, town.lng, townName(town), { area: true, onAnswer: focusWhenReady() });
-  const others = !q.includes(',') && namesakes[town.name];
+  const others = !q.replace(/,\s*$/, '').includes(',') && namesakes[town.name];
   if (others) {
     offer(`There is more than one ${town.name}. Which one do you mean?`, [
       { text: townName(town), go: chooseTown },
@@ -1470,8 +1468,7 @@ findBtn.addEventListener('click', async () => {
   try {
     const result = await scanVisibility(
       { lat: state.lat, lng: state.lng },
-      state.circ.peak.sun.azimuth,
-      state.circ.peak.sun.altitude,
+      state.circ.peak,
       { cancelled: () => gen !== generation },
       (fraction) => {
         findBtn.textContent =
@@ -1493,7 +1490,8 @@ findBtn.addEventListener('click', async () => {
     const share = (part: number) => `${Math.max(1, Math.min(99, Math.floor(part * 100)))}%`;
     const checked = `We could check only ${share(result.checkedFraction)} of the 8 km around you. `;
     const rest = ' We know nothing about the rest, so this is not a no. Try again in a minute.';
-    if (result.best.clearance <= 0) {
+    const { view, elevation } = result.best;
+    if (view.hidden) {
       setHint(whole
         ? 'By our height map, nowhere within 4 km has the Sun clear of the hills at maximum. An open view towards ' +
           'the Sun would have to be further away or higher up. Check the exact spot before you count on it.'
@@ -1501,11 +1499,10 @@ findBtn.addEventListener('click', async () => {
     } else {
       const open = result.openFraction === 1 ? (whole ? 'All of the 8 km around you' : 'That part')
         : `${share(result.openFraction)} of ${whole ? 'the 8 km around you' : 'that part'}`;
-      setHint(
-        `${whole ? '' : checked}${open} has the Sun above the skyline at maximum — the best ` +
-          `spot clears it by ${result.best.clearance.toFixed(1)}° at ${result.best.elevation.toFixed(0)} m. ` +
-          'Tap a green square to check that spot properly.',
-      );
+      const detail = view.cutsDisc ? 'has only part of the Sun in view at maximum.'
+        : `has the Sun above the skyline at maximum — the best spot clears it by ${view.degrees.toFixed(1)}° at ${elevation.toFixed(0)} m.`;
+      const colour = view.word === 'clear' ? 'green' : 'amber';
+      setHint(`${whole ? '' : checked}${open} ${detail} Tap a ${colour} square to check that spot properly.`);
     }
   } finally {
     findBtn.disabled = false;

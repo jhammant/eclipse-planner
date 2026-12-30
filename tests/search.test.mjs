@@ -7,6 +7,8 @@ import { ADVICE_READ } from '../site/facts.ts';
 import { site } from '../site/model.ts';
 import { countryAt } from '../src/zones.ts';
 import { findPlace, places } from '../src/places.ts';
+import { circumstances, observerAt } from '../src/eclipse.ts';
+import { destination } from '../src/horizon.ts';
 import { visible } from './read.mjs';
 
 const usual = { ...services };
@@ -572,7 +574,38 @@ test('repeated town taps supersede a pending spot and its local clock', async ()
   assert.doesNotMatch(said(), /27\.1000/);
 });
 
-const edgeNote = 'The edge of the shadow is close: a few miles away it can be much shorter.';
+// Sample independently of the planner's search for the shortest duration.
+function nearbyWarning({ lat, lng }) {
+  const centre = circumstances(observerAt(lat, lng, 0));
+  if (!centre.totalSeconds || centre.edge) return '';
+  const shortest = Math.min(...Array.from({ length: 36 }, (_, i) => {
+    const point = destination(lat, lng, i * 10, 10_000);
+    return circumstances(observerAt(point.lat, point.lng, 0))?.totalSeconds ?? 0;
+  }));
+  if (!shortest) return 'The edge of the shadow is close: a few miles away it may not go dark at all.';
+  return shortest * 3 < centre.totalSeconds * 2 ? 'A few miles towards the edge it is much shorter.' : '';
+}
+
+const warnings = new Map(places.map(p => [p.name, nearbyWarning(p)]));
+function checkWarning(words, name) {
+  const actual = words.match(/(?:The edge of the shadow is close: )?a few miles[^.]*\./gi) ?? [];
+  assert.deepEqual(actual, warnings.get(name) ? [warnings.get(name)] : [], name);
+}
+
+test('each whole town page describes the change in totality 10 km away', () => {
+  for (const { name, path, answer } of site().all) {
+    const words = visible(readFileSync('dist/' + path, 'utf8'));
+    checkWarning(words, name);
+    assert.equal(words.includes('Move a few kilometres and little changes.'), answer.dark && !warnings.get(name), name);
+  }
+});
+
+test('a town page never reassures and warns about the same move', () => {
+  for (const { name, path } of site().all) {
+    const words = visible(readFileSync('dist/' + path, 'utf8'));
+    if (/a few miles/i.test(words)) assert.doesNotMatch(words, /Move a few kilometres and little changes/, name);
+  }
+});
 
 for (const { name, slug, path, answer } of site().all.filter(p => p.answer.dark)) {
   test(name + ' has the same answer on its page, in the planner and when shared', async t => {
@@ -595,7 +628,7 @@ for (const { name, slug, path, answer } of site().all.filter(p => p.answer.dark)
       for (const fact of ['at the centre of ' + name, answer.length, answer.second.clock, 'Mid-eclipse at about ' + answer.maxClock]) {
         assert.ok(words.includes(fact), fact + ' in ' + words);
       }
-      assert.equal(words.includes(edgeNote), answer.margin === 30);
+      checkWarning(words, name);
       assert.doesNotMatch(words, /depending on where you stand/);
     }
     if (page.answer().includes('class="figure"')) assert.ok(visible(page.answer()).includes(answer.length + ' of darkness'));
@@ -616,7 +649,7 @@ for (const { name, slug, path, answer } of site().all.filter(p => p.answer.dark)
       for (const fact of ['at the centre of ' + name, answer.length, answer.second.clock, answer.maxClock]) {
         assert.ok(file.includes(fact), fact);
       }
-      assert.equal(file.includes(edgeNote), answer.margin === 30);
+      checkWarning(file, name);
     }
     for (const line of saved.match(/^(?:UID|DTSTART|DTEND):.+$/gm)) assert.ok(live.includes(line), line);
     for (const contact of [answer.first, answer.third, answer.last]) {
@@ -625,15 +658,64 @@ for (const { name, slug, path, answer } of site().all.filter(p => p.answer.dark)
   });
 }
 
-test('a matching country selects the listed town locally, leaving foreign namesakes alone', async () => {
-  for (const query of ['Málaga, Spain', '  MALAGA , spain ', 'Cadiz, Spain', "Sana'a, Yemen"]) {
+const decision = slug => unfold(readFileSync('dist/calendar/' + slug + '-before.ics', 'utf8')).split('END:VEVENT')[0];
+
+test('planning reminders say plainly where there is only a partial eclipse', () => {
+  for (const { slug, answer } of site().all) {
+    assert.equal(decision(slug).includes('It does not go dark here.'), answer.kind === 'partial', slug);
+  }
+});
+
+test('the February reminder dates the eclipse separately from the decision', () => {
+  for (const { slug } of site().all) assert.match(decision(slug), /on 2 August 2027/, slug);
+});
+
+test('the planner uses each town’s calendar title for the event and alarms', async t => {
+  const downloads = t.mock.method(URL, 'createObjectURL', () => 'blob:test');
+  for (const { name, slug } of site().all) {
+    await page.town(name);
+    if (!page.report()) await page.choose(0);
+    await done();
+    await page.press('#face-answer', { calendar: '' });
+    const live = unfold(await downloads.mock.calls.at(-1).arguments[0].text());
+    const saved = unfold(readFileSync('dist/calendar/' + slug + '.ics', 'utf8'));
+    const title = saved.match(/^SUMMARY:(.+)$/m)[1];
+    assert.equal(live.match(/^SUMMARY:(.+)$/m)[1], title, name);
+    assert.deepEqual(live.split('BEGIN:VALARM').slice(1).map(alarm => alarm.match(/^DESCRIPTION:(.+)$/m)[1]), [title, title]);
+    const printed = visible(readFileSync('dist/places/' + slug + '.html', 'utf8').match(/data-answer>([\s\S]*?)<\/p>/)[1]);
+    assert.ok(live.match(/^DESCRIPTION:(.+)$/m)[1].includes(printed), name);
+  }
+});
+
+test('a shared namesake identifies the country in the sentence even without the title', async t => {
+  const shared = t.mock.method(navigator, 'share', async () => {});
+  for (const query of ['Granada, Spain', 'Tripoli, Libya', 'Cádiz, Spain', 'Newcastle, UK']) {
+    await page.search(query);
+    await done();
+    await page.share();
+    assert.ok(shared.mock.calls.at(-1).arguments[0].text.includes('at the centre of ' + query), query);
+  }
+});
+
+test('a matching region or country selects the listed town locally, leaving other addresses alone', async () => {
+  for (const query of ['Málaga, Spain', '  MALAGA , spain ', 'Cadiz, Spain', "Sana'a, Yemen",
+    'Málaga, Andalusia, Spain', 'Málaga,', 'Malaga, Andalucia', 'Granada, Andalusia']) {
     await page.search(query);
     assert.match(page.report(), /Check your exact spot/);
     assert.deepEqual(page.choices(), []);
   }
+  await page.search('Newcastle, England, UK');
+  assert.match(page.report(), /at the centre of Newcastle/);
+  await page.search('Granada,');
+  assert.deepEqual(page.choices(), ['Granada, Spain', 'Granada, Nicaragua', 'Another Granada']);
   assert.ok(!asked.some(url => url.includes('nominatim')));
   assert.equal(findPlace('Cádiz, Philippines'), undefined);
   assert.equal(findPlace('Málaga, Spain, Other'), undefined);
+  for (const query of ['Málaga, Galicia, Spain', 'Málaga, Hotel, Andalusia, Spain', 'Granada, Nicaragua']) {
+    asked.length = 0;
+    await page.search(query);
+    assert.ok(asked.some(url => url.includes('nominatim')), query);
+  }
 });
 
 test('a bounded postcode keeps precise times without turning into a town link', async t => {

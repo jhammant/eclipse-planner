@@ -77,10 +77,24 @@ export function calendarAdvice(country: string | undefined): string {
   return page ? `Before you travel, check the Foreign Office’s advice for ${country}: ${page.url}` : '';
 }
 
+/** Calendar alerts repeat the title. Keep the full answer in the notes. */
+export function daySummary(a: Answer): string {
+  const peak = `about ${a.maxClock} ${a.zoneName}`;
+  if (a.townCentre) {
+    if (a.dark) return `Total eclipse in ${a.townCentre}: about ${a.length} from about ${a.second!.clock} ${a.zoneName}`;
+    if (a.kind === 'edge') return `Eclipse in ${a.townCentre}: on the edge of the path, most covered at ${peak}`;
+    return `Partial eclipse in ${a.townCentre}: ${a.covered} covered at ${peak}`;
+  }
+  const fact = a.kind === 'edge' ? 'may miss totality'
+    : a.dark ? `mid-eclipse at ${peak}` : `${a.covered} of the Sun covered`;
+  return `Eclipse on 2 August 2027: ${fact}`;
+}
+
 /** Keep the instants in UTC for the calendar and the local clocks alongside them for the traveller. */
 export function spotCalendar(a: Answer, pin: string, url: string, country: string | undefined): string {
   const contactTime = (time: Date) => a.minuteTimes ? new Date(Math.floor(+time / 60000) * 60000) : time;
   const lines = [
+    plainAnswer(a),
     eyeWords(a.dark),
     `Glasses marked ISO 12312-2. NASA on watching safely: ${NASA_SAFETY}`,
     estimate(a),
@@ -92,7 +106,7 @@ export function spotCalendar(a: Answer, pin: string, url: string, country: strin
   ];
   return calendar([{
     uid: `eclipse-2027-${pin}@eclipse.hammantlabs.com`,
-    summary: plainAnswer(a), description: lines.filter(Boolean).join('\n'),
+    summary: daySummary(a), description: lines.filter(Boolean).join('\n'),
     start: contactTime(a.first!.utc), end: contactTime(a.last!.utc), location: a.name, url, alarms: [24 * 60, 60],
   }], new Date().toISOString().slice(0, 10));
 }

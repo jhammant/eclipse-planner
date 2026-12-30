@@ -185,7 +185,7 @@ export function circumstances(observer: Astronomy.Observer, event = current, acc
   const rough = radius > 200;
   let totalRange: Circumstances['totalRange'] = null;
   if (!edge && totalBegin && totalEnd && totalSeconds > 0 && radius > 0) {
-    const range = durationRange(observer, event, radius, totalSeconds, tooLong);
+    const range = durationRange(observer, event, radius, totalSeconds, tooLong, 'area');
     if (!range) edge = true;
     // Measure the spread across the ground before adding the model allowances.
     else if (rough || range.longest - range.shortest >= 5) {
@@ -223,9 +223,16 @@ export function circumstances(observer: Astronomy.Observer, event = current, acc
   };
 }
 
+/** A town compares calculated durations, before the allowances for an uncertain pin. */
+export function shortestNearby({ lat, lng }: { lat: number; lng: number }, c: Circumstances): number {
+  const range = durationRange(observerAt(lat, lng, 0), current, 10_000, c.totalSeconds, c.tooLong, 'town');
+  return range?.shortest ?? 0;
+}
+
 /** Check the centre and rim, then narrow in on the extremes between compass points. */
 function durationRange(
   observer: Astronomy.Observer, event: Eclipse, radius: number, seconds: number, tooLong: number,
+  purpose: 'area' | 'town',
 ) {
   let shortest = seconds;
   let longest = seconds;
@@ -234,7 +241,7 @@ function durationRange(
   function sample(bearing: number) {
     const { lat, lng } = destination(observer.latitude, observer.longitude, bearing, radius);
     const spot = circumstances(observerAt(lat, lng, observer.height), event);
-    if (!spot?.totalSeconds || spot.edge) return false;
+    if (!spot?.totalSeconds || (purpose === 'area' && spot.edge)) return false;
     if (spot.totalSeconds < shortest) {
       shortest = spot.totalSeconds;
       shortBearing = bearing;
@@ -252,7 +259,7 @@ function durationRange(
     if (!sample(bearing)) return null;
   }
   for (let delta = step / 2; delta > 0.5; delta /= 2) {
-    for (const bearing of [shortBearing, longBearing]) {
+    for (const bearing of purpose === 'town' ? [shortBearing] : [shortBearing, longBearing]) {
       if (!sample(bearing - delta) || !sample(bearing + delta)) return null;
     }
   }

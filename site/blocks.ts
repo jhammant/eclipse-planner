@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { duration, formatTime } from '../src/eclipse.ts';
 import { estimate, lengthMargin, longLength, plainAnswer, townPeak, toMinute, type Answer, type Contact } from './answer.ts';
-import { calendar, calendarAdvice, type CalendarEvent } from './calendar.ts';
+import { calendar, calendarAdvice, daySummary, type CalendarEvent } from './calendar.ts';
 import { counter } from './counter.ts';
 import { eyeRule, eyeWords, NASA_SAFETY } from './eyes.ts';
 import { advice, ADVICE_READ, adviceCountries, cite, day, entry, expires, mark, READ, sources, WARNINGS, type Source } from './facts.ts';
@@ -144,9 +144,6 @@ const zoned = (c: Contact | null, a: Answer) => (c ? `${c.clock} ${a.zoneName}` 
 
 function dayEvent(p: PlaceData): CalendarEvent {
   const a = p.answer;
-  const summary = a.kind === 'total' ? `Total eclipse in ${p.name}: about ${a.length} from about ${zoned(a.second, a)}`
-    : a.kind === 'edge' ? `Eclipse in ${p.name}: on the edge of the path, most covered at about ${a.maxClock} ${a.zoneName}`
-    : `Partial eclipse in ${p.name}: ${a.covered} covered at about ${a.maxClock} ${a.zoneName}`;
   const lines = [
     eyeWords(a.dark),
     `Glasses marked ISO 12312-2. NASA on watching safely: ${NASA_SAFETY}`,
@@ -160,7 +157,7 @@ function dayEvent(p: PlaceData): CalendarEvent {
     pageUrl(p),
   ];
   return {
-    uid: `eclipse-2027-${p.slug}@eclipse.hammantlabs.com`, summary, description: lines.filter(Boolean).join('\n'),
+    uid: `eclipse-2027-${p.slug}@eclipse.hammantlabs.com`, summary: daySummary(a), description: lines.filter(Boolean).join('\n'),
     start: a.first!.utc, end: a.last!.utc, location: `${p.name}, ${p.country}`, url: pageUrl(p), alarms: [24 * 60, 60],
   };
 }
@@ -182,18 +179,19 @@ const DECIDE = 'Check travel advice and decide where to watch';
 function beforeEvents(p: PlaceData): CalendarEvent[] {
   const later = [glasses(p.slug), forecast(p.slug, pinUrl(p), p.name)];
   const first = { uid: `eclipse-2027-decide-${p.slug}@eclipse.hammantlabs.com`, start: DECIDE_BY };
+  const a = p.answer;
+  const outlook = plainAnswer(a) + (a.kind === 'partial' ? ' It does not go dark here.' : '');
   if (p.inUK) return [{
     ...first, summary: `Choose where to watch the eclipse in ${p.name}`,
-    description: `${plainAnswer(p.answer)}\nWe suggest choosing a spot six months before the eclipse. Move this reminder if you like.\n${pageUrl(p)}`,
+    description: `Solar eclipse on 2 August 2027. ${outlook}\nWe suggest choosing a spot six months before the eclipse. Move this reminder if you like.\n${pageUrl(p)}`,
   }, ...later];
-  const a = p.answer;
   const fcdo = advice(p.country)!;
-  const why = a.kind === 'total' ? `${plainAnswer(a)} ${lengthMargin(a)}`
-    : `${plainAnswer(a)}${p.nearest ? ` ${p.nearest.place.name}, ${Math.round(p.nearest.km / 10) * 10} km to the ${p.nearest.compass}, gets about ${p.nearest.length}.` : ''}`;
+  const why = a.kind === 'total' ? `${outlook} ${lengthMargin(a)}`
+    : `${outlook}${p.nearest ? ` ${p.nearest.place.name}, ${Math.round(p.nearest.km / 10) * 10} km to the ${p.nearest.compass}, gets about ${p.nearest.length}.` : ''}`;
   return [{
     ...first, summary: DECIDE,
     description: [`Read the Foreign Office’s advice for ${p.country} first: ${fcdo.url}`, why,
-      'This day is our suggestion, six months before the eclipse of 2 August 2027. Nobody publishes a last day. Move it if you like.', 'Check every passport against the entry rules.', pageUrl(p)].filter(Boolean).join('\n'),
+      'This day is our suggestion, six months before the eclipse on 2 August 2027. Nobody publishes a last day. Move it if you like.', 'Check every passport against the entry rules.', pageUrl(p)].filter(Boolean).join('\n'),
   }, ...later];
 }
 
@@ -257,7 +255,7 @@ export function standing(p: PlaceData, link: (name: string) => string, withNeare
   if (p.inUK) return '';
   if (a.kind === 'total' && p.inside !== null) {
     const km = Math.round(p.inside);
-    return `<p ${mark(sources.path)}>${p.name} town centre is about ${km} km inside the edge of the path. ${km < 20 ? 'That is close. Nearer the middle of the band totality lasts longer.' : 'Move a few kilometres and little changes.'} Source: ${cite(sources.path)}.</p>`;
+    return `<p ${mark(sources.path)}>${p.name} town centre is about ${km} km inside the edge of the path. ${a.townWarning ? 'Nearer the middle of the band totality lasts longer.' : 'Move a few kilometres and little changes.'} Source: ${cite(sources.path)}.</p>`;
   }
   const near = p.nearest;
   const out = p.inside !== null ? Math.abs(Math.round(p.inside)) : null;

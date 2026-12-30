@@ -75,10 +75,24 @@ export const uk = group('UK', 'Europe/London', [
 
 export const places = [...route, ...uk];
 
+// Only accept a regional qualifier for towns in that region. Other details may be an address.
+const regions = [
+  { names: ['Andalusia', 'Andalucía'], towns: ['Cádiz', 'Tarifa', 'Algeciras', 'Marbella', 'Málaga', 'Granada', 'Seville'] },
+  { names: ['Tangier-Tétouan-Al Hoceima'], towns: ['Tangier', 'Tétouan'] },
+  { names: ['Mecca', 'Makkah'], towns: ['Jeddah', 'Mecca'] },
+  { names: ['Northern Ireland'], towns: ['Belfast'] },
+  { names: ['Wales'], towns: ['Cardiff'] },
+  { names: ['Scotland'], towns: ['Edinburgh', 'Glasgow', 'Lerwick'] },
+  { names: ['England'], towns: ['Birmingham', 'Bristol', 'Leeds', 'Liverpool', 'London', 'Manchester', 'Newcastle', 'Norwich', 'Plymouth', 'Southampton', 'York'] },
+];
+
 export function findPlace(query: string): Place | undefined {
   // Sana’a, Sana'a and Sanaa are one town, whatever the keyboard makes of the apostrophe.
   const fold = (s: string) => s.trim().toLowerCase().normalize('NFD').replace(/[\p{M}'’‘ʼʻ`´]/gu, '');
-  const [name, country, extra] = query.split(',').map(fold);
-  if (extra !== undefined) return;
-  return places.find(p => fold(p.name) === name && (country === undefined || fold(p.country) === country));
+  const [name, ...parts] = query.replace(/,\s*$/, '').split(',').map(fold);
+  const place = places.find(p => fold(p.name) === name);
+  if (!place) return;
+  const region = regions.find(r => r.towns.includes(place.name));
+  const allowed = [place.country, ...(region?.names ?? [])].map(fold);
+  if (parts.every(part => allowed.includes(part))) return place;
 }

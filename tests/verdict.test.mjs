@@ -365,10 +365,33 @@ test('a rough fix gives a range throughout the page and a precise one keeps its 
   assert.match(visible(page.report()), range);
   if (page.answer().includes('class="moments"')) assert.match(visible(page.answer()), range);
   assert.match(visible(page.report()), /about 3 min 10 s at the centre/);
-  assert.doesNotMatch(visible(page.report()), /\d\d:\d\d:\d\d/);
+  for (const step of [0, page.steps()]) await page.slide('#time', step);
+  for (const text of page.texts().map(visible)) {
+    const rest = text.replace('depending on where you stand. We estimate about 3 min 10 s at the centre.', '');
+    assert.doesNotMatch(rest, /3 min 10 s|3 minutes 10 seconds|\b3:10\b|\d\d:\d\d:\d\d/);
+  }
 
   await locate(27.1, 20);
   assert.match(visible(page.report()), /Total for about 3 min 10 s/);
+});
+
+test('the hills map counts a visible upper rim just as the report does', async () => {
+  await page.go(1.35, 98.32);
+  assert.match(visible(page.report()), /Part of the Sun is in view at maximum/);
+  assert.doesNotMatch(page.label(), /hidden/);
+
+  await page.findBest();
+
+  assert.match(page.hint(), /part of the Sun in view/i);
+  assert.doesNotMatch(page.hint(), /nowhere|hide the Sun|green square|clears it by -/);
+
+  // The browser stand-in records the hint. Read the squares sent to the map as well.
+  const { scanVisibility } = await import('../src/shadegrid.ts');
+  const { peak } = circumstances(observerAt(1.35, 98.32, 0));
+  const scan = await scanVisibility({ lat: 1.35, lng: 98.32 }, peak);
+  assert.ok(scan.best.view.degrees < 0);
+  assert.equal(scan.openFraction, 1);
+  assert.ok(scan.grid.features.every(cell => cell.properties.view === 'marginal'));
 });
 
 test('the sunset answer ends at the best visible moment in Singapore', async () => {

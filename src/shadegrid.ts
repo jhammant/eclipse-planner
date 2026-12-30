@@ -16,8 +16,9 @@
  * single-pin answer remains the authoritative one.
  */
 
-import { forgetMissingTiles, preloadTiles } from './dem';
-import { clearance, computeHorizon, destination } from './horizon';
+import { forgetMissingTiles, preloadTiles } from './dem.ts';
+import type { Frame } from './eclipse.ts';
+import { computeHorizon, destination, sunView } from './horizon.ts';
 
 /**
  * The numbers below are a deliberate budget, aimed at "a few seconds on a
@@ -66,8 +67,7 @@ const LATTICE_STEP_M = 2000;
 
 export interface ShadeCell {
   type: 'Feature';
-  /** Degrees the Sun clears the skyline by at this spot. Negative = hidden. */
-  properties: { clearance: number };
+  properties: { view: string };
   geometry: { type: 'Polygon'; coordinates: number[][][] };
 }
 
@@ -81,8 +81,8 @@ export interface ShadeScanResult {
   /** [[west, south], [east, north]] — ready for map.fitBounds. */
   bounds: [[number, number], [number, number]];
   /** The most open spot found, or null if no spot could be checked at all. */
-  best: { lat: number; lng: number; clearance: number; elevation: number } | null;
-  /** Share of the checked area with the Sun clear of the skyline, 0-1. */
+  best: { lat: number; lng: number; view: ReturnType<typeof sunView>; elevation: number } | null;
+  /** Share of the checked area with some of the Sun in view, 0-1. */
   openFraction: number;
   /** Share of the squares whose whole skyline was read. Exactly 1 only when that holds for every square: the rest is unknown, not hidden. */
   checkedFraction: number;
@@ -125,12 +125,12 @@ function yieldToBrowser(): Promise<void> {
  */
 export async function scanVisibility(
   centre: { lat: number; lng: number },
-  sunAzimuth: number,
-  sunAltitude: number,
+  peak: Frame,
   opts: ShadeScanOptions = {},
   onProgress?: (fraction: number) => void,
 ): Promise<ShadeScanResult | null> {
   const cancelled = opts.cancelled ?? (() => false);
+  const sunAzimuth = peak.sun.azimuth;
 
   const half = EXTENT_M / 2;
   const cells = Math.round(EXTENT_M / SPACING_M);
@@ -179,23 +179,19 @@ export async function scanVisibility(
       // The bar is the one the written verdict uses.
       if (profile.coverage < 0.95) continue;
 
-      // Take the worst ray across the window: the whole solar disc has to be
-      // clear before this spot honestly counts as sunlit.
-      let cl = Infinity;
-      for (const s of profile.samples) {
-        cl = Math.min(cl, clearance(profile, s.azimuth, sunAltitude));
-      }
-      if (!Number.isFinite(cl)) continue;
+      // Classify at the Sun's bearing before rounding, just as in the report.
+      const view = sunView(profile, peak);
+      if (!Number.isFinite(view.degrees)) continue;
 
       if (profile.coverage === 1) whole++;
-      if (cl > 0) open++;
-      if (!best || cl > best.clearance) {
-        best = { lat: p.lat, lng: p.lng, clearance: cl, elevation: profile.groundElevation };
+      if (!view.hidden) open++;
+      if (!best || view.degrees > best.view.degrees) {
+        best = { lat: p.lat, lng: p.lng, view, elevation: profile.groundElevation };
       }
 
       features.push({
         type: 'Feature',
-        properties: { clearance: Math.round(cl * 100) / 100 },
+        properties: { view: view.word },
         geometry: {
           type: 'Polygon',
           coordinates: [

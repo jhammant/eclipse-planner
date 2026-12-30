@@ -138,6 +138,9 @@ test('the first answer offers its own local calendar and link, even away from a 
     assert.ok(file.includes('DTSTART:' + stamp(c.partialBegin.time)));
     assert.ok(file.includes('DTEND:' + stamp(c.partialEnd.time)));
     assert.match(file, /DTSTART:20270802T/);
+    const summary = file.match(/^SUMMARY:(.+)$/m)[1];
+    if (c.totalBegin) assert.match(summary, /^Eclipse on 2 August 2027: mid-eclipse at about \d\d:\d\d (CEST|EEST)$/);
+    else assert.equal(summary, `Eclipse on 2 August 2027: ${sky.coverage(c.peakObscuration)} of the Sun covered`);
     const time = visible(answer).match(new RegExp('([0-9:]+) ' + zone))[0];
     assert.ok(file.includes(time), time);
     assert.ok(file.includes('Eclipse glasses stay on'));
@@ -189,12 +192,12 @@ for (const town of ['Luxor', 'Tarifa', 'London']) {
     const data = shared.mock.calls[0].arguments[0];
     const file = await savedDay(downloads);
 
-    assert.ok(data.text.includes(answer), data.text);
+    assert.ok(data.text.includes(town === 'London' ? answer.replace('London.', 'London, UK.') : answer), data.text);
     assert.match(data.text, /2 August 2027/);
     assert.match(data.title, new RegExp(town));
     assert.equal(document.querySelector('#share').textContent, 'Share');
     assert.equal(data.url, url);
-    assert.ok(file.includes('SUMMARY:' + answer));
+    assert.ok(file.match(/^DESCRIPTION:(.+)$/m)[1].includes(answer));
     assert.ok(file.includes('URL:' + url));
   });
 }
@@ -238,7 +241,9 @@ test('sharing an edge pin then a pin outside the eclipse', { skip: !colander }, 
   assert.ok(edge.text.includes(firstAnswer()));
   assert.match(edge.text, /may miss totality/);
   assert.equal(edge.url, 'https://planner.test/' + page.address());
-  assert.ok((await savedDay(downloads)).includes('SUMMARY:' + firstAnswer()));
+  const file = await savedDay(downloads);
+  assert.match(file, /^SUMMARY:Eclipse on 2 August 2027: may miss totality$/m);
+  assert.ok(file.match(/^DESCRIPTION:(.+)$/m)[1].includes(firstAnswer()));
 
   page.open('#lat=-12.0464&lng=-77.0428');
   await page.share();
@@ -263,7 +268,9 @@ test('sharing a rough fix at town coordinates keeps the range and radius', { ski
 
   assert.ok(data.text.includes(answer));
   assert.match(data.url, /accuracy=12000/);
-  assert.ok(file.includes('SUMMARY:' + answer));
+  assert.doesNotMatch(file, /^UID:eclipse-2027-luxor@/m);
+  assert.match(file, /^SUMMARY:Eclipse on 2 August 2027: mid-eclipse at about \d\d:\d\d EEST$/m);
+  assert.ok(file.match(/^DESCRIPTION:(.+)$/m)[1].includes(answer));
   for (const words of [data.text, file]) assert.match(words, /about 6 min 25 s at the centre/);
   assert.doesNotMatch(visible(figure), /6 min 25 s|6:25|6 minutes 25 seconds/);
 });

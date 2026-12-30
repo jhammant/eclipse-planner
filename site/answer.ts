@@ -5,9 +5,10 @@
  */
 import { eyeRule } from './eyes.ts';
 import {
-  clockZone, compassPoint, coverage, duration, formatTime, peakTime, roughCoverage,
+  clockZone, compassPoint, coverage, duration, formatTime, peakTime, roughCoverage, shortestNearby,
   type BodyView, type Circumstances, type Frame,
 } from '../src/eclipse.ts';
+import type { Place } from '../src/places.ts';
 
 export type Kind = 'total' | 'edge' | 'partial';
 
@@ -26,6 +27,7 @@ export interface Contact {
 export interface Answer {
   name: string;
   townCentre?: string;
+  townWarning: string;
   kind: Kind;
   /** The Sun is fully covered at maximum, and we promise it. */
   dark: boolean;
@@ -123,7 +125,7 @@ export function rangeLength({ shortest, longest }: NonNullable<Circumstances['to
 }
 
 /** `frames` is the whole eclipse in even steps, as `timeline` gives it. */
-export function answerFrom(c: Circumstances, zone: string, name: string, frames: Frame[] = [], townCentre?: string): Answer {
+export function answerFrom(c: Circumstances, zone: string, name: string, frames: Frame[] = [], town?: Place): Answer {
   const total = c.totalSeconds > 0 && !c.edge && c.totalBegin !== null;
   const { sun, moon, separation } = c.peak;
   const [moonX, moonY] = offset(sun, moon);
@@ -138,7 +140,8 @@ export function answerFrom(c: Circumstances, zone: string, name: string, frames:
     pictures[c.peakAt === 'sunrise' ? 0 : c.peakAt === 'sunset' ? 4 : nearest] = c.peak;
   }
   return {
-    name, townCentre,
+    name, townCentre: town?.name,
+    townWarning: town && total ? nearbyWarning(shortestNearby(town, c), c.totalSeconds) : '',
     kind: c.edge ? 'edge' : total ? 'total' : 'partial',
     dark: total,
     seconds: total ? c.totalSeconds : 0,
@@ -187,9 +190,13 @@ export function rangeSummary(range: NonNullable<Circumstances['totalRange']>, se
   return `for ${rangeLength(range)}. We estimate about ${duration(seconds)} at the centre.`;
 }
 
+function nearbyWarning(shortest: number, centre: number): string {
+  if (!shortest) return 'The edge of the shadow is close: a few miles away it may not go dark at all.';
+  return shortest < centre * 2 / 3 ? 'A few miles towards the edge it is much shorter.' : '';
+}
+
 export function townPeak(a: Answer): string {
-  const warning = a.margin === 30 ? ' The edge of the shadow is close: a few miles away it can be much shorter.' : '';
-  return `Mid-eclipse at about ${a.maxClock} ${a.zoneName}.${warning}`;
+  return [`Mid-eclipse at about ${a.maxClock} ${a.zoneName}.`, a.townWarning].filter(Boolean).join(' ');
 }
 
 /** The answer in plain words, the same in every face, on every page and in the browser. A face may say more beside it, never instead. */

@@ -71,9 +71,11 @@ get a precise location from your device.
   groups results with the same identity or street address in a shared country and
   time zone. It also drops identical results without an ID (`src/hits.ts`).
 - **Town centres.** The towns on our list use the same sea-level times as their
-  own pages. A name with its country, such as Málaga, Spain, also selects
-  the listed town. Sharing a listed town opens its page. Within 50 km of a
-  path limit, a town with totality carries a warning about shorter views nearby.
+  own pages. A trailing comma or a recognised region or country still selects
+  the town, as in “Málaga, Andalusia, Spain”. Other details go to address search.
+  Sharing a listed town opens its page. For towns with totality, we compare the
+  centre with the shortest duration we calculate 10 km away. We warn if totality
+  disappears or lasts less than two thirds as long. The timing margins are separate.
   An unlisted area without known bounds near the limit shows centre times
   to the minute and leaves the duration for a pin.
   Choose **Check your exact spot** and move the pin to check hills
@@ -98,7 +100,7 @@ get a precise location from your device.
   height tiles don't come, the page says it couldn't check the hills. "All" and "nowhere"
   are said only when every square was checked. A building service that reports an error with
   status 200 has failed. An outline that cannot be closed also leaves the view
-  unconfirmed. Before and after the building check, the Sun counts as hidden only
+  unconfirmed. The hills map and the report count the Sun as hidden only
   when the skyline covers the upper rim too. A visible rim counts towards the
   greatest coverage a viewer may see.
   Each spot waits only for its own height tiles. The times and the forecast don't wait for these checks.
@@ -211,6 +213,11 @@ places, About, Contact, Privacy, How we check, Report a mistake, a page for a wr
 address, two calendar files for each place (`calendar/<place>.ics` for the day and
 `calendar/<place>-before.ics` for what to do first), `calendar/decide-by.ics`, the sitemap and the labels
 search engines read. `npm run build` runs it after Vite.
+
+The planner and the town page use the same eclipse day title and alarms.
+For a pin or an area the title gives the date and one fact. The full answer
+goes in the event notes. The February reminder names the eclipse date and
+says when the town gets only a partial eclipse.
 
 Every fact on a page carries its source and the day we read it (`site/facts.ts`).
 A fact that has not been read again within its time (31 days for travel, 400 for
