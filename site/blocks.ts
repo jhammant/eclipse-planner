@@ -199,21 +199,21 @@ function beforeEvents(p: PlaceData): CalendarEvent[] {
 export function calendars(s: Site): Record<string, string> {
   const out: Record<string, string> = {};
   for (const p of s.all) {
-    out[`calendar/${p.slug}.ics`] = calendar([dayEvent(p)], READ);
-    out[`calendar/${p.slug}-before.ics`] = calendar(beforeEvents(p), READ);
+    out[`calendar/${p.slug}.ics`] = calendar([dayEvent(p)]);
+    out[`calendar/${p.slug}-before.ics`] = calendar(beforeEvents(p));
   }
   out['calendar/eclipse-2027.ics'] = calendar([{
     uid: 'eclipse-2027-day@eclipse.hammantlabs.com', start: s.eclipse.date,
     summary: 'Solar eclipse: total from southern Spain to Somalia, partial in the UK',
     description: `Monday 2 August 2027. The Moon first touches the Sun at about 09:40 in southern Spain and 09:03 in London, local time. Check your own spot: ${ORIGIN}/\n${eyeWords(true)}\nOutside the path glasses stay on the whole time.\n${NASA_SAFETY}`,
     url: ORIGIN + '/', alarms: [24 * 60],
-  }], READ);
+  }], '2026-12-24');
   out['calendar/decide-by.ics'] = calendar([{
     uid: 'eclipse-2027-decide@eclipse.hammantlabs.com', start: DECIDE_BY,
     summary: DECIDE,
     description: `Read the Foreign Office’s advice for the country first: ${sources.adviceIndex.url}\nThis day is our suggestion, six months before the eclipse of 2 August 2027. Nobody publishes a last day. Compare places: ${ORIGIN}/\nCheck every passport against the entry rules.`,
     url: ORIGIN + '/',
-  }, glasses('all'), forecast('all', ORIGIN + '/')], READ);
+  }, glasses('all'), forecast('all', ORIGIN + '/')], '2026-12-24');
   return out;
 }
 

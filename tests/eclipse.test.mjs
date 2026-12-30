@@ -209,7 +209,7 @@ test('a page view carries the host and page, never the spot in the address', () 
   const source = readFileSync('src/analytics.ts', 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
   assert.match(source, /\$host: location\.hostname/);
   assert.doesNotMatch(source, /location\.(href|hash)/);
-  assert.doesNotMatch(readFileSync('dist/index.html', 'utf8'), /a\.js/);
+  assert.doesNotMatch(readFileSync('dist/index.html', 'utf8'), /["'/]a\.js\b/);
 });
 
 test('clocks match the current time zone record, even on a machine with an old one', () => {

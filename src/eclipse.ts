@@ -241,7 +241,7 @@ function durationRange(
   function sample(bearing: number) {
     const { lat, lng } = destination(observer.latitude, observer.longitude, bearing, radius);
     const spot = circumstances(observerAt(lat, lng, observer.height), event);
-    if (!spot?.totalSeconds || (purpose === 'area' && spot.edge)) return false;
+    if (!spot?.totalSeconds || spot.edge) return false;
     if (spot.totalSeconds < shortest) {
       shortest = spot.totalSeconds;
       shortBearing = bearing;

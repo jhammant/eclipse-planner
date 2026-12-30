@@ -448,6 +448,8 @@ test('calendar files: one for the day and one for booking, for every place', () 
   assert.match(all['calendar/granada-before.ics'], /DTSTART;VALUE=DATE:20270202/);
   const flat = body => body.replace(/\r\n /g, '').replace(/\\,/g, ',');
   for (const [path, body] of Object.entries(all)) {
+    const changed = ['calendar/eclipse-2027.ics', 'calendar/decide-by.ics'].includes(path) ? '20261224' : '20261230';
+    assert.ok(body.includes('DTSTAMP:' + changed + 'T000000Z'), path);
     assert.doesNotMatch(body, /METHOD:/, path);
     assert.doesNotMatch(flat(body), /\bbook\b/i, path);
     assert.ok(flat(body).includes('https://science.nasa.gov/eclipses/safety/'), path);

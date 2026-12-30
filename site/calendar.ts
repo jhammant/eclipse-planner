@@ -48,12 +48,12 @@ function nextDay(iso: string): string {
   return d.toISOString().slice(0, 10).replaceAll('-', '');
 }
 
-/** `made` is the day the file was built, so the same build always writes the same bytes. */
-export function calendar(events: CalendarEvent[], made: string): string {
+/** Stamp the day the words last changed, even when the file is downloaded later. */
+export function calendar(events: CalendarEvent[], changed = '2026-12-30'): string {
   // No METHOD line: that makes a file an invitation, which must then name an organiser.
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hammant Labs//Eclipse planner//EN', 'CALSCALE:GREGORIAN'];
   for (const e of events) {
-    lines.push('BEGIN:VEVENT', `UID:${e.uid}`, `DTSTAMP:${made.replaceAll('-', '')}T000000Z`);
+    lines.push('BEGIN:VEVENT', `UID:${e.uid}`, `DTSTAMP:${changed.replaceAll('-', '')}T000000Z`);
     if (typeof e.start === 'string') {
       lines.push(`DTSTART;VALUE=DATE:${e.start.replaceAll('-', '')}`, `DTEND;VALUE=DATE:${nextDay(e.start)}`, 'TRANSP:TRANSPARENT');
     } else {
@@ -85,9 +85,9 @@ export function daySummary(a: Answer): string {
     if (a.kind === 'edge') return `Eclipse in ${a.townCentre}: on the edge of the path, most covered at ${peak}`;
     return `Partial eclipse in ${a.townCentre}: ${a.covered} covered at ${peak}`;
   }
-  const fact = a.kind === 'edge' ? 'may miss totality'
-    : a.dark ? `mid-eclipse at ${peak}` : `${a.covered} of the Sun covered`;
-  return `Eclipse on 2 August 2027: ${fact}`;
+  if (a.dark) return `Total eclipse, 2 August 2027, from about ${a.second!.clock} ${a.zoneName}`;
+  if (a.kind === 'edge') return 'Eclipse, 2 August 2027: you may miss totality';
+  return `Partial eclipse, 2 August 2027, most covered at ${peak}`;
 }
 
 /** Keep the instants in UTC for the calendar and the local clocks alongside them for the traveller. */
@@ -108,5 +108,5 @@ export function spotCalendar(a: Answer, pin: string, url: string, country: strin
     uid: `eclipse-2027-${pin}@eclipse.hammantlabs.com`,
     summary: daySummary(a), description: lines.filter(Boolean).join('\n'),
     start: contactTime(a.first!.utc), end: contactTime(a.last!.utc), location: a.name, url, alarms: [24 * 60, 60],
-  }], new Date().toISOString().slice(0, 10));
+  }]);
 }

@@ -1500,7 +1500,7 @@ findBtn.addEventListener('click', async () => {
       const open = result.openFraction === 1 ? (whole ? 'All of the 8 km around you' : 'That part')
         : `${share(result.openFraction)} of ${whole ? 'the 8 km around you' : 'that part'}`;
       const detail = view.cutsDisc ? 'has only part of the Sun in view at maximum.'
-        : `has the Sun above the skyline at maximum — the best spot clears it by ${view.degrees.toFixed(1)}° at ${elevation.toFixed(0)} m.`;
+        : `has at least part of the Sun in view at maximum — the best spot clears the skyline by ${view.degrees.toFixed(1)}° at ${elevation.toFixed(0)} m.`;
       const colour = view.word === 'clear' ? 'green' : 'amber';
       setHint(`${whole ? '' : checked}${open} ${detail} Tap a ${colour} square to check that spot properly.`);
     }

@@ -71,11 +71,12 @@ get a precise location from your device.
   groups results with the same identity or street address in a shared country and
   time zone. It also drops identical results without an ID (`src/hits.ts`).
 - **Town centres.** The towns on our list use the same sea-level times as their
-  own pages. A trailing comma or a recognised region or country still selects
-  the town, as in “Málaga, Andalusia, Spain”. Other details go to address search.
+  own pages. A trailing comma or a recognised province, region or country still selects
+  the town, as in “Tarifa, Cádiz, Andalucía, Spain”. Other details go to address search.
   Sharing a listed town opens its page. For towns with totality, we compare the
-  centre with the shortest duration we calculate 10 km away. We warn if totality
-  disappears or lasts less than two thirds as long. The timing margins are separate.
+  centre with the shortest duration we calculate 10 km away. If a pin there could
+  miss totality, we say so. Otherwise we give the shorter length if the loss is
+  at least 10%. The timing margins are separate.
   An unlisted area without known bounds near the limit shows centre times
   to the minute and leaves the duration for a pin.
   Choose **Check your exact spot** and move the pin to check hills
@@ -135,7 +136,7 @@ flowchart TD
     D --> E["Your own trees and fences<br/>height and distance you supply"]
     E --> F{"Is the Sun above<br/>that skyline?"}
     F --> G["Clear, close or hidden, with a picture of the view"]
-    C --> H["Map of nearby spots with a clear view, hills only"]
+    C --> H["Map of nearby spots with at least part of the Sun in view, hills only"]
 ```
 
 [astronomy-engine](https://github.com/cosinekitty/astronomy) supplies contact
@@ -215,9 +216,11 @@ address, two calendar files for each place (`calendar/<place>.ics` for the day a
 search engines read. `npm run build` runs it after Vite.
 
 The planner and the town page use the same eclipse day title and alarms.
-For a pin or an area the title gives the date and one fact. The full answer
+For a pin or an area the title gives the date and the local start of totality,
+the time of greatest partial cover or a warning at the edge. The full answer
 goes in the event notes. The February reminder names the eclipse date and
-says when the town gets only a partial eclipse.
+says when the town gets only a partial eclipse. When the wording changes, update
+the affected files’ `DTSTAMP` dates in `site/calendar.ts` or `site/blocks.ts`.
 
 Every fact on a page carries its source and the day we read it (`site/facts.ts`).
 A fact that has not been read again within its time (31 days for travel, 400 for

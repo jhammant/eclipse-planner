@@ -191,8 +191,8 @@ export function rangeSummary(range: NonNullable<Circumstances['totalRange']>, se
 }
 
 function nearbyWarning(shortest: number, centre: number): string {
-  if (!shortest) return 'The edge of the shadow is close: a few miles away it may not go dark at all.';
-  return shortest < centre * 2 / 3 ? 'A few miles towards the edge it is much shorter.' : '';
+  if (!shortest) return 'The edge of the shadow is close: 10 km away it may not go dark at all.';
+  return shortest <= centre * 0.9 ? `Towards the edge it gets shorter: 10 km away, about ${duration(shortest)}.` : '';
 }
 
 export function townPeak(a: Answer): string {

@@ -78,6 +78,11 @@ export const places = [...route, ...uk];
 // Only accept a regional qualifier for towns in that region. Other details may be an address.
 const regions = [
   { names: ['Andalusia', 'Andalucía'], towns: ['Cádiz', 'Tarifa', 'Algeciras', 'Marbella', 'Málaga', 'Granada', 'Seville'] },
+  { names: ['Cádiz'], towns: ['Cádiz', 'Tarifa', 'Algeciras'] },
+  { names: ['Málaga'], towns: ['Málaga', 'Marbella'] },
+  { names: ['Granada'], towns: ['Granada'] },
+  { names: ['Seville', 'Sevilla'], towns: ['Seville'] },
+  { names: ['Ceuta'], towns: ['Ceuta'] },
   { names: ['Tangier-Tétouan-Al Hoceima'], towns: ['Tangier', 'Tétouan'] },
   { names: ['Mecca', 'Makkah'], towns: ['Jeddah', 'Mecca'] },
   { names: ['Northern Ireland'], towns: ['Belfast'] },
@@ -92,7 +97,11 @@ export function findPlace(query: string): Place | undefined {
   const [name, ...parts] = query.replace(/,\s*$/, '').split(',').map(fold);
   const place = places.find(p => fold(p.name) === name);
   if (!place) return;
-  const region = regions.find(r => r.towns.includes(place.name));
-  const allowed = [place.country, ...(region?.names ?? [])].map(fold);
+  const qualifiers = regions.flatMap(r => r.towns.includes(place.name) ? r.names : []);
+  if (place.country === 'UK') {
+    qualifiers.push('United Kingdom');
+    if (place.name !== 'Belfast') qualifiers.push('Great Britain');
+  }
+  const allowed = [place.country, ...qualifiers].map(fold);
   if (parts.every(part => allowed.includes(part))) return place;
 }

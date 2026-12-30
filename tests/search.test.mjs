@@ -7,7 +7,7 @@ import { ADVICE_READ } from '../site/facts.ts';
 import { site } from '../site/model.ts';
 import { countryAt } from '../src/zones.ts';
 import { findPlace, places } from '../src/places.ts';
-import { circumstances, observerAt } from '../src/eclipse.ts';
+import { circumstances, duration, observerAt } from '../src/eclipse.ts';
 import { destination } from '../src/horizon.ts';
 import { visible } from './read.mjs';
 
@@ -342,13 +342,13 @@ test('one missing height tile is enough to say neither "all" nor "nowhere"', asy
   page.open('#lat=36.005&lng=-5.6044');
   await page.until(() => /check the hills|No buildings/.test(page.report()), 'a report');
   await page.findBest();
-  assert.match(page.hint(), /^We could check only 9\d% of the 8 km around you\. That part has the Sun/);
+  assert.match(page.hint(), /^We could check only 9\d% of the 8 km around you\. That part has at least part of the Sun in view/);
   assert.doesNotMatch(page.hint(), /\bAll\b|nowhere|100%/);
 
   // Once every square is there, "all" is true and may be said.
   answered = true;
   await page.findBest();
-  assert.match(page.hint(), /^All of the 8 km around you has the Sun/);
+  assert.match(page.hint(), /^All of the 8 km around you has at least part of the Sun in view/);
 });
 
 test('a square with a gap in its skyline is not a checked square', async () => {
@@ -358,7 +358,7 @@ test('a square with a gap in its skyline is not a checked square', async () => {
   page.open('#lat=36.005&lng=-8.2117');
   await page.until(() => /check the hills|No buildings/.test(page.report()), 'a report');
   await page.findBest();
-  assert.match(page.hint(), /^We could check only 9\d% of the 8 km around you\. That part has the Sun/);
+  assert.match(page.hint(), /^We could check only 9\d% of the 8 km around you\. That part has at least part of the Sun in view/);
   assert.doesNotMatch(page.hint(), /\bAll\b|nowhere|100%/);
 });
 
@@ -580,15 +580,17 @@ function nearbyWarning({ lat, lng }) {
   if (!centre.totalSeconds || centre.edge) return '';
   const shortest = Math.min(...Array.from({ length: 36 }, (_, i) => {
     const point = destination(lat, lng, i * 10, 10_000);
-    return circumstances(observerAt(point.lat, point.lng, 0))?.totalSeconds ?? 0;
+    const pin = circumstances(observerAt(point.lat, point.lng, 0));
+    return pin?.edge ? 0 : pin?.totalSeconds ?? 0;
   }));
-  if (!shortest) return 'The edge of the shadow is close: a few miles away it may not go dark at all.';
-  return shortest * 3 < centre.totalSeconds * 2 ? 'A few miles towards the edge it is much shorter.' : '';
+  if (!shortest) return 'The edge of the shadow is close: 10 km away it may not go dark at all.';
+  return (centre.totalSeconds - shortest) / centre.totalSeconds >= 0.1
+    ? `Towards the edge it gets shorter: 10 km away, about ${duration(shortest)}.` : '';
 }
 
 const warnings = new Map(places.map(p => [p.name, nearbyWarning(p)]));
 function checkWarning(words, name) {
-  const actual = words.match(/(?:The edge of the shadow is close: )?a few miles[^.]*\./gi) ?? [];
+  const actual = words.match(/(?:The edge of the shadow is close|Towards the edge it gets shorter):[^.]*\./gi) ?? [];
   assert.deepEqual(actual, warnings.get(name) ? [warnings.get(name)] : [], name);
 }
 
@@ -597,13 +599,6 @@ test('each whole town page describes the change in totality 10 km away', () => {
     const words = visible(readFileSync('dist/' + path, 'utf8'));
     checkWarning(words, name);
     assert.equal(words.includes('Move a few kilometres and little changes.'), answer.dark && !warnings.get(name), name);
-  }
-});
-
-test('a town page never reassures and warns about the same move', () => {
-  for (const { name, path } of site().all) {
-    const words = visible(readFileSync('dist/' + path, 'utf8'));
-    if (/a few miles/i.test(words)) assert.doesNotMatch(words, /Move a few kilometres and little changes/, name);
   }
 });
 
@@ -651,7 +646,7 @@ for (const { name, slug, path, answer } of site().all.filter(p => p.answer.dark)
       }
       checkWarning(file, name);
     }
-    for (const line of saved.match(/^(?:UID|DTSTART|DTEND):.+$/gm)) assert.ok(live.includes(line), line);
+    for (const line of saved.match(/^(?:UID|DTSTAMP|DTSTART|DTEND):.+$/gm)) assert.ok(live.includes(line), line);
     for (const contact of [answer.first, answer.third, answer.last]) {
       assert.ok(live.includes(contact.clock) && saved.includes(contact.clock));
     }
@@ -699,19 +694,23 @@ test('a shared namesake identifies the country in the sentence even without the 
 
 test('a matching region or country selects the listed town locally, leaving other addresses alone', async () => {
   for (const query of ['Málaga, Spain', '  MALAGA , spain ', 'Cadiz, Spain', "Sana'a, Yemen",
-    'Málaga, Andalusia, Spain', 'Málaga,', 'Malaga, Andalucia', 'Granada, Andalusia']) {
+    'Málaga, Andalusia, Spain', 'Málaga,', 'Malaga, Andalucia', 'Granada, Andalusia',
+    'Málaga, Málaga, Spain', 'Cádiz, Cádiz, Andalucía, Spain', 'Tarifa, Cádiz, Spain', 'Algeciras, Cadiz',
+    'Marbella, Málaga', 'Granada, Granada', 'Seville, Sevilla', 'Seville, Seville', 'Ceuta, Ceuta, Spain']) {
     await page.search(query);
     assert.match(page.report(), /Check your exact spot/);
     assert.deepEqual(page.choices(), []);
   }
-  await page.search('Newcastle, England, UK');
-  assert.match(page.report(), /at the centre of Newcastle/);
+  for (const query of ['Newcastle, England, UK', 'London, United Kingdom', 'Edinburgh, Scotland, Great Britain', 'Belfast, United Kingdom']) {
+    await page.search(query);
+    assert.ok(page.report().includes('at the centre of ' + query.split(',')[0]), query);
+  }
   await page.search('Granada,');
   assert.deepEqual(page.choices(), ['Granada, Spain', 'Granada, Nicaragua', 'Another Granada']);
   assert.ok(!asked.some(url => url.includes('nominatim')));
   assert.equal(findPlace('Cádiz, Philippines'), undefined);
   assert.equal(findPlace('Málaga, Spain, Other'), undefined);
-  for (const query of ['Málaga, Galicia, Spain', 'Málaga, Hotel, Andalusia, Spain', 'Granada, Nicaragua']) {
+  for (const query of ['Tarifa, Málaga, Spain', 'Belfast, Great Britain', 'Málaga, Galicia, Spain', 'Málaga, Hotel, Andalusia, Spain', 'Granada, Nicaragua']) {
     asked.length = 0;
     await page.search(query);
     assert.ok(asked.some(url => url.includes('nominatim')), query);

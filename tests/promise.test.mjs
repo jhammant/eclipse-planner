@@ -138,11 +138,11 @@ test('the first answer offers its own local calendar and link, even away from a 
     assert.ok(file.includes('DTSTART:' + stamp(c.partialBegin.time)));
     assert.ok(file.includes('DTEND:' + stamp(c.partialEnd.time)));
     assert.match(file, /DTSTART:20270802T/);
-    const summary = file.match(/^SUMMARY:(.+)$/m)[1];
-    if (c.totalBegin) assert.match(summary, /^Eclipse on 2 August 2027: mid-eclipse at about \d\d:\d\d (CEST|EEST)$/);
-    else assert.equal(summary, `Eclipse on 2 August 2027: ${sky.coverage(c.peakObscuration)} of the Sun covered`);
     const time = visible(answer).match(new RegExp('([0-9:]+) ' + zone))[0];
-    assert.ok(file.includes(time), time);
+    const title = c.totalBegin ? `Total eclipse, 2 August 2027, from about ${time}`
+      : `Partial eclipse, 2 August 2027, most covered at about ${time}`;
+    assert.equal(file.match(/^SUMMARY:(.+)$/m)[1].replaceAll('\\,', ','), title);
+    assert.match(file, /^DTSTAMP:20261230T000000Z$/m);
     assert.ok(file.includes('Eclipse glasses stay on'));
   }
   page.open('#lat=-40&lng=170');
@@ -242,7 +242,7 @@ test('sharing an edge pin then a pin outside the eclipse', { skip: !colander }, 
   assert.match(edge.text, /may miss totality/);
   assert.equal(edge.url, 'https://planner.test/' + page.address());
   const file = await savedDay(downloads);
-  assert.match(file, /^SUMMARY:Eclipse on 2 August 2027: may miss totality$/m);
+  assert.match(file, /^SUMMARY:Eclipse, 2 August 2027: you may miss totality$/m);
   assert.ok(file.match(/^DESCRIPTION:(.+)$/m)[1].includes(firstAnswer()));
 
   page.open('#lat=-12.0464&lng=-77.0428');
@@ -269,7 +269,7 @@ test('sharing a rough fix at town coordinates keeps the range and radius', { ski
   assert.ok(data.text.includes(answer));
   assert.match(data.url, /accuracy=12000/);
   assert.doesNotMatch(file, /^UID:eclipse-2027-luxor@/m);
-  assert.match(file, /^SUMMARY:Eclipse on 2 August 2027: mid-eclipse at about \d\d:\d\d EEST$/m);
+  assert.match(file, /^SUMMARY:Total eclipse, 2 August 2027, from about 13:01 EEST$/m);
   assert.ok(file.match(/^DESCRIPTION:(.+)$/m)[1].includes(answer));
   for (const words of [data.text, file]) assert.match(words, /about 6 min 25 s at the centre/);
   assert.doesNotMatch(visible(figure), /6 min 25 s|6:25|6 minutes 25 seconds/);
