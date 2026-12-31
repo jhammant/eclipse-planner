@@ -87,7 +87,7 @@ export function daySummary(a: Answer): string {
   }
   if (a.dark) return `Total eclipse, 2 August 2027, from about ${a.second!.clock} ${a.zoneName}`;
   if (a.kind === 'edge') return 'Eclipse, 2 August 2027: you may miss totality';
-  return `Partial eclipse, 2 August 2027, most covered at ${peak}`;
+  return `Partial eclipse, 2 August 2027: ${a.covered} covered at ${peak}`;
 }
 
 /** Keep the instants in UTC for the calendar and the local clocks alongside them for the traveller. */
@@ -108,5 +108,5 @@ export function spotCalendar(a: Answer, pin: string, url: string, country: strin
     uid: `eclipse-2027-${pin}@eclipse.hammantlabs.com`,
     summary: daySummary(a), description: lines.filter(Boolean).join('\n'),
     start: contactTime(a.first!.utc), end: contactTime(a.last!.utc), location: a.name, url, alarms: [24 * 60, 60],
-  }]);
+  }], a.townCentre ? undefined : '2026-12-31');
 }

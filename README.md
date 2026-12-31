@@ -72,7 +72,8 @@ get a precise location from your device.
   time zone. It also drops identical results without an ID (`src/hits.ts`).
 - **Town centres.** The towns on our list use the same sea-level times as their
   own pages. A trailing comma or a recognised province, region or country still selects
-  the town, as in “Tarifa, Cádiz, Andalucía, Spain”. Other details go to address search.
+  the town, as in “Tarifa, Cádiz, Andalucía, Spain”. Seville, Mecca, Andalusia and Spain
+  also go by their local names (`src/places.ts`). Other details go to address search.
   Sharing a listed town opens its page. For towns with totality, we compare the
   centre with the shortest duration we calculate 10 km away. If a pin there could
   miss totality, we say so. Otherwise we give the shorter length if the loss is
@@ -217,7 +218,7 @@ search engines read. `npm run build` runs it after Vite.
 
 The planner and the town page use the same eclipse day title and alarms.
 For a pin or an area the title gives the date and the local start of totality,
-the time of greatest partial cover or a warning at the edge. The full answer
+how much is covered at the partial maximum and when, or a warning at the edge. The full answer
 goes in the event notes. The February reminder names the eclipse date and
 says when the town gets only a partial eclipse. When the wording changes, update
 the affected files’ `DTSTAMP` dates in `site/calendar.ts` or `site/blocks.ts`.
