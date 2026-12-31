@@ -1331,7 +1331,8 @@ async function search() {
     return;
   }
   const chooseTown = () => goTo(town.lat, town.lng, townName(town), { area: true, onAnswer: focusWhenReady() });
-  const others = !q.replace(/,\s*$/, '').includes(',') && namesakes[town.name];
+  const bare = !q.replace(/,\s*$/, '').includes(',');
+  const others = bare && namesakes[town.name];
   if (others) {
     offer(`There is more than one ${town.name}. Which one do you mean?`, [
       { text: townName(town), go: chooseTown },
@@ -1342,8 +1343,8 @@ async function search() {
     return;
   }
   chooseTown();
-  // Most people who type London mean this one. The rest get a way out.
-  if (uk.includes(town)) offer(`This is ${townName(town)}.`, [{ text: `I meant another ${town.name}`, go: () => void lookUp(q, true) }]);
+  // Most people who type London or Sevilla mean this one. The rest get a way out.
+  if (uk.includes(town) || (bare && town.name === 'Seville')) offer(`This is ${townName(town)}.`, [{ text: `I meant another ${town.name}`, go: () => void lookUp(q, true) }]);
 }
 
 function goTo(lat: number, lng: number, label: string, options?: SpotOptions) {

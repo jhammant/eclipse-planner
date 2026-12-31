@@ -140,9 +140,9 @@ test('the first answer offers its own local calendar and link, even away from a 
     assert.match(file, /DTSTART:20270802T/);
     const time = visible(answer).match(new RegExp('([0-9:]+) ' + zone))[0];
     const title = c.totalBegin ? `Total eclipse, 2 August 2027, from about ${time}`
-      : `Partial eclipse, 2 August 2027, most covered at about ${time}`;
+      : `Partial eclipse, 2 August 2027: ${visible(answer).match(/[0-9.]+% of the Sun covered/)[0].replace('of the Sun ', '')} at about ${time}`;
     assert.equal(file.match(/^SUMMARY:(.+)$/m)[1].replaceAll('\\,', ','), title);
-    assert.match(file, /^DTSTAMP:20261230T000000Z$/m);
+    assert.match(file, /^DTSTAMP:20261231T000000Z$/m);
     assert.ok(file.includes('Eclipse glasses stay on'));
   }
   page.open('#lat=-40&lng=170');

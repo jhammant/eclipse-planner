@@ -77,24 +77,27 @@ export const places = [...route, ...uk];
 
 // Only accept a regional qualifier for towns in that region. Other details may be an address.
 const regions = [
-  { names: ['Andalusia', 'Andalucía'], towns: ['Cádiz', 'Tarifa', 'Algeciras', 'Marbella', 'Málaga', 'Granada', 'Seville'] },
+  { names: ['Andalusia'], towns: ['Cádiz', 'Tarifa', 'Algeciras', 'Marbella', 'Málaga', 'Granada', 'Seville'] },
   { names: ['Cádiz'], towns: ['Cádiz', 'Tarifa', 'Algeciras'] },
   { names: ['Málaga'], towns: ['Málaga', 'Marbella'] },
   { names: ['Granada'], towns: ['Granada'] },
-  { names: ['Seville', 'Sevilla'], towns: ['Seville'] },
+  { names: ['Seville'], towns: ['Seville'] },
   { names: ['Ceuta'], towns: ['Ceuta'] },
   { names: ['Tangier-Tétouan-Al Hoceima'], towns: ['Tangier', 'Tétouan'] },
-  { names: ['Mecca', 'Makkah'], towns: ['Jeddah', 'Mecca'] },
+  { names: ['Mecca'], towns: ['Jeddah', 'Mecca'] },
   { names: ['Northern Ireland'], towns: ['Belfast'] },
   { names: ['Wales'], towns: ['Cardiff'] },
   { names: ['Scotland'], towns: ['Edinburgh', 'Glasgow', 'Lerwick'] },
   { names: ['England'], towns: ['Birmingham', 'Bristol', 'Leeds', 'Liverpool', 'London', 'Manchester', 'Newcastle', 'Norwich', 'Plymouth', 'Southampton', 'York'] },
 ];
 
+// What people there call the names above, without accents or capitals.
+const localNames = new Map([['andalucia', 'andalusia'], ['espana', 'spain'], ['makkah', 'mecca'], ['sevilla', 'seville']]);
+
 export function findPlace(query: string): Place | undefined {
   // Sana’a, Sana'a and Sanaa are one town, whatever the keyboard makes of the apostrophe.
   const fold = (s: string) => s.trim().toLowerCase().normalize('NFD').replace(/[\p{M}'’‘ʼʻ`´]/gu, '');
-  const [name, ...parts] = query.replace(/,\s*$/, '').split(',').map(fold);
+  const [name, ...parts] = query.replace(/,\s*$/, '').split(',').map(fold).map(part => localNames.get(part) ?? part);
   const place = places.find(p => fold(p.name) === name);
   if (!place) return;
   const qualifiers = regions.flatMap(r => r.towns.includes(place.name) ? r.names : []);

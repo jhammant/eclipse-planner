@@ -696,7 +696,9 @@ test('a matching region or country selects the listed town locally, leaving othe
   for (const query of ['Málaga, Spain', '  MALAGA , spain ', 'Cadiz, Spain', "Sana'a, Yemen",
     'Málaga, Andalusia, Spain', 'Málaga,', 'Malaga, Andalucia', 'Granada, Andalusia',
     'Málaga, Málaga, Spain', 'Cádiz, Cádiz, Andalucía, Spain', 'Tarifa, Cádiz, Spain', 'Algeciras, Cadiz',
-    'Marbella, Málaga', 'Granada, Granada', 'Seville, Sevilla', 'Seville, Seville', 'Ceuta, Ceuta, Spain']) {
+    'Marbella, Málaga', 'Granada, Granada', 'Seville, Sevilla', 'Seville, Seville', 'Ceuta, Ceuta, Spain',
+    'Sevilla, Spain', 'Sevilla, Andalucía, España', 'Seville, España', 'Tarifa, Cádiz, España', 'Cadiz, espana',
+    'Makkah, Saudi Arabia', 'Jeddah, Makkah']) {
     await page.search(query);
     assert.match(page.report(), /Check your exact spot/);
     assert.deepEqual(page.choices(), []);
@@ -708,12 +710,31 @@ test('a matching region or country selects the listed town locally, leaving othe
   await page.search('Granada,');
   assert.deepEqual(page.choices(), ['Granada, Spain', 'Granada, Nicaragua', 'Another Granada']);
   assert.ok(!asked.some(url => url.includes('nominatim')));
+  assert.equal(findPlace('Sevilla, España'), findPlace('Seville'));
   assert.equal(findPlace('Cádiz, Philippines'), undefined);
   assert.equal(findPlace('Málaga, Spain, Other'), undefined);
-  for (const query of ['Tarifa, Málaga, Spain', 'Belfast, Great Britain', 'Málaga, Galicia, Spain', 'Málaga, Hotel, Andalusia, Spain', 'Granada, Nicaragua']) {
+  for (const query of ['Tarifa, Málaga, Spain', 'Belfast, Great Britain', 'Málaga, Galicia, Spain', 'Málaga, Hotel, Andalusia, Spain', 'Granada, Nicaragua', 'Sevilla, Colombia', 'London, España']) {
     asked.length = 0;
     await page.search(query);
     assert.ok(asked.some(url => url.includes('nominatim')), query);
+  }
+});
+
+test('Seville without a country is ours at once, with a way to another Sevilla', async () => {
+  services['nominatim.openstreetmap.org'] = hits([37.3891, -5.9845, 'Sevilla, España', 0.7], [4.2689, -75.9361, 'Sevilla, Colombia', 0.4]);
+  for (const query of ['Seville', 'Sevilla', 'Sevilla,']) {
+    asked.length = 0;
+    await page.search(query);
+    await done();
+    assert.match(said(), /at the centre of Seville/, query);
+    assert.ok(!asked.some(url => url.includes('nominatim')), query);
+    assert.deepEqual(page.choices(), ['I meant another Seville'], query);
+
+    await page.choose(0);
+    await page.until(() => page.choices().length === 2, 'both places');
+    nothingShown();
+    assert.equal(new URL(asked.find(url => url.includes('nominatim'))).searchParams.get('q'), query);
+    assert.ok(page.choices().some(label => label.includes('Colombia')), query);
   }
 });
 
